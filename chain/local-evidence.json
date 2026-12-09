@@ -1,0 +1,81 @@
+{
+  "runtime": {
+    "mode": "local",
+    "network": "solana:local-litesvm",
+    "asset": "9Bmw1bDctJGgptudSUkKCACZjdHPgKzUvHSy6PMwAs8p",
+    "mint": "9Bmw1bDctJGgptudSUkKCACZjdHPgKzUvHSy6PMwAs8p",
+    "buyer": "Ay4ApW5MyGz1Ej6ohQVz9KjjMDcXavArwDnhSHLdZz5N",
+    "feePayer": "2LGhNDw73mBaM8sE4RQDf46CPoM8DaAAA4gcxCt3CF8n",
+    "decimals": 6,
+    "finality": "local-committed",
+    "testOnly": true
+  },
+  "token": "demoUSD",
+  "buyerBalanceBefore": 100000000,
+  "buyerBalanceAfter": 99025000,
+  "receipts": [
+    {
+      "sellerId": "text-demo",
+      "success": true,
+      "transaction": "Cv8YLiQ3b2ywNzuPS7p5UR3YdW6eZ4yyAsemgjeMZz2kyaP6tVtsZSuH32yWvGmSo539Qv3YxFXwR4vAnkzArxF",
+      "network": "solana:local-litesvm",
+      "payer": "Ay4ApW5MyGz1Ej6ohQVz9KjjMDcXavArwDnhSHLdZz5N",
+      "seller": "9GFKM45m5KuN47k7wYC4ozLqt3QTq2k6rp8d7ajsvzzd",
+      "sellerTokenAccount": "GDXGSTpub4m2gEPpJctJ5x1kcWVosGc1epAAQogQc6tb",
+      "asset": "9Bmw1bDctJGgptudSUkKCACZjdHPgKzUvHSy6PMwAs8p",
+      "amount": 250000,
+      "balanceBefore": 0,
+      "balanceAfter": 250000,
+      "finalized": false,
+      "committed": true,
+      "finality": "local-committed",
+      "executionLogs": [
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 105 of 39700 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+      ]
+    },
+    {
+      "sellerId": "audio-demo",
+      "success": true,
+      "transaction": "2LHdi6dm4H2GvNDxxXrhezML9g5nkPnkVJhGaZRpKBfYzqQdZbCoZKNzzK24nCkP8oDx8FX92ngKv2VaMdgdXD6",
+      "network": "solana:local-litesvm",
+      "payer": "Ay4ApW5MyGz1Ej6ohQVz9KjjMDcXavArwDnhSHLdZz5N",
+      "seller": "FGE6gYH8V6SkgufTbg7WP56CZGeqpYHdGmDZ3E4DsE3a",
+      "sellerTokenAccount": "7HBc6SDaASTdF3A8VKfBbSANGtNuM4pC4KEBuRaLHAKW",
+      "asset": "9Bmw1bDctJGgptudSUkKCACZjdHPgKzUvHSy6PMwAs8p",
+      "amount": 600000,
+      "balanceBefore": 0,
+      "balanceAfter": 600000,
+      "finalized": false,
+      "committed": true,
+      "finality": "local-committed",
+      "executionLogs": [
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 105 of 39700 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+      ]
+    },
+    {
+      "sellerId": "data-demo",
+      "success": true,
+      "transaction": "3pNf5hAXYcQPM2vvbMWUrXMWRWHEQdgZpX4XD4Q5rQnFHzTPaqNLWNXUaPT1SmHHAo5GftjPpxVxf2bQ6DzR16y1",
+      "network": "solana:local-litesvm",
+      "payer": "Ay4ApW5MyGz1Ej6ohQVz9KjjMDcXavArwDnhSHLdZz5N",
+      "seller": "BesKptCq4mTg9VRAiNcvWN4ZGXjY3AUnW7sJ8duy8Yf7",
+      "sellerTokenAccount": "9FvWuECGmnxeP5Q1iNAxgdhPmVYfHSwFRaX3eMJ3EdtK",
+      "asset": "9Bmw1bDctJGgptudSUkKCACZjdHPgKzUvHSy6PMwAs8p",
+      "amount": 125000,
+      "balanceBefore": 0,
+      "balanceAfter": 125000,
+      "finalized": false,
+      "committed": true,
+      "finality": "local-committed",
+      "executionLogs": [
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA invoke [1]",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 105 of 39700 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success"
+      ]
+    }
+  ]
+}
