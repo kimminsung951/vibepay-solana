@@ -13,3 +13,23 @@ node chain/demo.mjs local
 로컬 데모는 LiteSVM에서 세 판매자에게 실험용 SPL 토큰 demoUSD를 전송합니다. 생성된 테스트 지갑과 토큰은 해당 실행에만 사용됩니다. 공개 Devnet 정산은 테스트 SOL 확보 후 확인할 단계입니다.
 
 [구현 및 Devnet 실행 안내](chain/README.md) · [로컬 실행 기록](chain/local-evidence.json)
+
+## 결제 콘솔 실행 / Run the console
+
+Use Node.js 22.16+ (tested on Node 22.22). From the repository root:
+
+```sh
+npm ci
+npm test
+npm start
+```
+
+Open http://127.0.0.1:4371. Approve the default 0.50 demoUSD allowance, then buy the selected three products. Seller balances increase by 0.10, 0.15 and 0.20. Retry the latest request to recover its receipt. A new 0.10 purchase exceeds the remaining 0.05 and is denied before signing.
+
+새 판매자는 화면 하단에서 상품과 수취 주소를 등록할 수 있습니다. 같은 판매자의 추가 상품은 같은 수취 지갑을 사용합니다. 시연용 지갑, 서명자와 예산 정책은 로컬 단일 사용자 세션에서 작동합니다. 구매 도구는 결정적 정책 실행기입니다. 각 요청은 실제 HTTP 402 교환과 서명 검증을 거치며 기본 전송은 LiteSVM에서 SPL Token 프로그램을 실행합니다. 로컬 재시작 시 새 세션을 시작합니다.
+
+## Submission
+
+[Project deck / 프로젝트 소개서 (한국어 + English)](artifacts/VibePay-Pitch.pdf)
+
+Public Devnet execution can be requested with `CHAIN_MODE=devnet npm start`. It depends on test SOL availability. The verified receipts are local LiteSVM executions with the disposable demoUSD mint, not mainnet USDC receipts.
