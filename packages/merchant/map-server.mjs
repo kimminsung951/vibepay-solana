@@ -9,6 +9,7 @@ const wallet = Keypair.generate();
 const payoutAddress = wallet.publicKey.toBase58();
 const consoleOrigin = loopbackOrigin(process.env.VIBEPAY_CONSOLE_ORIGIN ?? 'http://127.0.0.1:4371');
 const product = {
+  displayName: '부산 위치 데이터', description: '부산의 위도와 경도를 확인하고 지도에서 열어 볼 수 있습니다.',
   seller: '부산 지도 스튜디오', name: '부산 지도 좌표 조회', path: '/maps/busan', receiptsPath: '/receipts', price: 100_000, payoutAddress,
 };
 const receipts = new Map();

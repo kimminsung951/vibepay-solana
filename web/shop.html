@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8f4">
+  <title>부산 위치 데이터 | 부산 지도 스튜디오</title>
+  <link rel="stylesheet" href="/shop.css">
+</head>
+<body>
+  <header class="shop-header"><div class="wrap"><span class="brand-mark" aria-hidden="true"></span>부산 지도 스튜디오</div></header>
+  <main class="wrap">
+    <section id="product" aria-labelledby="product-name">
+      <div class="cover" aria-hidden="true">
+        <div class="map-grid"></div>
+        <div class="map-land"></div>
+        <div class="map-spot"></div>
+        <span class="map-label">부산</span>
+        <span class="map-caption">BUSAN · KOREA</span>
+      </div>
+      <div class="product-info">
+        <p id="seller" class="subtle">부산 지도 스튜디오</p>
+        <h1 id="product-name">부산 위치 데이터</h1>
+        <p id="product-description">지도에 바로 표시할 수 있는 부산의 위도·경도 한 쌍을 받습니다.</p>
+        <p id="product-price" class="price">150원</p>
+        <div class="product-actions">
+          <button id="buy" class="primary" type="button" disabled>구매하기</button>
+          <p id="shop-message" class="subtle" role="status">구매 가능 여부를 확인하고 있어요.</p>
+          <button id="shop-retry" class="secondary" type="button" hidden>다시 불러오기</button>
+        </div>
+        <dl class="details">
+          <div><dt>제공 데이터</dt><dd>부산의 위도 · 경도</dd></div>
+          <div><dt>받는 방법</dt><dd>결제 후 이 화면에서 확인</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="order" class="sheet" aria-labelledby="order-title" hidden>
+      <button id="back" class="text-button" type="button"><span aria-hidden="true">←</span> 상품으로</button>
+      <h1 id="order-title" tabindex="-1">주문·결제</h1>
+      <dl class="summary">
+        <div><dt>상품</dt><dd id="order-name"></dd></div>
+        <div><dt>판매자</dt><dd id="order-seller"></dd></div>
+        <div><dt>결제 수단</dt><dd>테스트 잔액<small id="available" hidden></small></dd></div>
+        <div class="total"><dt>결제 금액</dt><dd id="order-price"></dd></div>
+      </dl>
+      <p class="subtle disclosure">테스트 결제 · 실제 원화 청구 없음</p>
+      <p id="order-message" class="feedback" role="status"></p>
+      <button id="pay" class="primary" type="button">결제하기</button>
+      <button id="cancel-order" class="secondary" type="button" hidden>주문 취소</button>
+    </section>
+
+    <section id="result" class="sheet" aria-labelledby="result-title" hidden>
+      <h1 id="result-title" tabindex="-1">구매 상태 확인</h1>
+      <p id="result-message" class="feedback" role="status"></p>
+      <button id="view-data" class="primary" type="button" aria-controls="delivery-content" aria-expanded="false" hidden>구매한 데이터 보기</button>
+      <button id="check-status" class="primary" type="button" hidden>상태 다시 확인</button>
+      <button id="retry-order" class="primary" type="button" hidden>다시 주문하기</button>
+      <section id="delivery-content" aria-labelledby="delivery-title" hidden>
+        <h2 id="delivery-title" tabindex="-1">부산 위치 데이터</h2>
+        <dl class="details">
+          <div><dt>도시</dt><dd id="city"></dd></div>
+          <div><dt>위도</dt><dd id="latitude"></dd></div>
+          <div><dt>경도</dt><dd id="longitude"></dd></div>
+        </dl>
+        <a id="map-link" target="_blank" rel="noopener noreferrer">지도에서 보기 <span aria-hidden="true">↗</span></a>
+      </section>
+    </section>
+    <noscript><p>구매하려면 브라우저에서 자바스크립트를 켜 주세요.</p></noscript>
+  </main>
+  <script type="module" src="/shop.js"></script>
+</body>
+</html>

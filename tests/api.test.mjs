@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { createServer as reservePort } from 'node:net';
@@ -231,7 +232,7 @@ test('multiple products share one merchant and payout wallet, with explicit payo
   assert.ok(state.products.filter((p) => p.sellerId === products[0].sellerId).every((p) => p.balance === 275_000));
 });
 
-async function useMapSeller(t, options = {}) {
+async function useMapSeller(t, { connect = true, ...options } = {}) {
   const port = reservePort().listen(0, '127.0.0.1');
   await once(port, 'listening');
   const merchantPort = port.address().port;
@@ -249,6 +250,7 @@ async function useMapSeller(t, options = {}) {
   const exited = once(seller, 'exit');
   t.after(async () => { seller.kill(); await exited; });
   await Promise.race([once(seller.stdout, 'data'), exited.then(() => { throw Error('Seller stopped during startup'); })]);
+  if (!connect) return { app, merchantOrigin, receipts: () => fetch(merchantOrigin + '/receipts').then(r => r.json()) };
   const [one, another] = await Promise.all([app.post('/api/connect-merchant', {}), app.post('/api/connect-merchant', {})]);
   assert.equal(one.status, 200);
   const product = one.body.product;
@@ -339,4 +341,103 @@ test('lost merchant content never reverses a verified payout or charges it again
   assert.equal(body.balanceAfter - body.balanceBefore, product.price);
   assert.deepEqual((await receipts()).map(r => r.transaction), [body.transaction]);
   assert.equal((await app.state()).policy.spent, product.price);
+});
+
+test('store checkout needs only a quoted price and one confirmation; duplicate clicks settle once', async t => {
+  const { app, receipts } = await useMapSeller(t, { connect: false });
+  const home = await fetch(app.url).then(r => r.text());
+  assert.match(home, /구매하기/);
+  assert.doesNotMatch(home, /10분간 예산 승인/);
+  assert.match(await fetch(app.url + '/console').then(r => r.text()), /판매자 정산 콘솔/);
+  const catalog = await fetch(app.url + '/api/shop').then(r => r.json());
+  assert.equal(catalog.product.priceKRW, 150);
+  assert.equal(catalog.product.seller, '부산 지도 스튜디오');
+  const request = { requestId: randomUUID(), productId: catalog.product.id, priceKRW: 150 };
+  assert.equal((await app.post('/api/checkout/order', { ...request, priceKRW: 149 })).body.code, 'QUOTE_CHANGED');
+  const ready = await app.post('/api/checkout/order', request);
+  assert.equal(ready.body.paymentStatus, 'ready');
+  assert.deepEqual((await app.post('/api/checkout/order', request)).body, ready.body);
+  assert.deepEqual(await receipts(), []);
+  const ref = { orderId: ready.body.orderId };
+  assert.equal((await app.post('/api/buy', { id: ref.orderId, productId: catalog.product.id })).status, 400);
+  const confirmations = await Promise.all([app.post('/api/checkout/confirm', ref), app.post('/api/checkout/confirm', ref)]);
+  assert.ok(confirmations.some(r => r.body.paymentStatus === 'approved'));
+  const result = (await app.post('/api/checkout/confirm', ref)).body;
+  assert.equal(result.deliveryStatus, 'delivered');
+  assert.deepEqual(result.content, { city: '부산', coordinates: [35.18, 129.08] });
+  assert.deepEqual((await app.post('/api/checkout/cancel', ref)).body, result);
+  const proof = await receipts();
+  assert.equal(proof.length, 1);
+  assert.equal(proof[0].balanceAfter - proof[0].balanceBefore, 100_000);
+  const state = await app.state();
+  assert.equal(state.policy, null);
+  assert.equal(proof[0].transaction, state.orders[0].transaction);
+  assert.equal((await fetch(app.url + '/api/shop').then(r => r.json())).availableKRW, catalog.availableKRW - 150);
+});
+
+test('canceled and expired checkout orders do not pay or displace a console allowance', async t => {
+  let time = Date.now();
+  const { app, receipts } = await useMapSeller(t, { connect: false, now: () => time });
+  const { product } = await fetch(app.url + '/api/shop').then(r => r.json());
+  const create = async () => (await app.post('/api/checkout/order', { requestId: randomUUID(), productId: product.id, priceKRW: product.priceKRW })).body;
+  await approve(app);
+  const policyBefore = (await app.state()).policy.id;
+  const canceled = await create();
+  assert.equal((await app.post('/api/checkout/cancel', { orderId: canceled.orderId })).body.paymentStatus, 'canceled');
+  assert.equal((await app.post('/api/checkout/confirm', { orderId: canceled.orderId })).body.paymentStatus, 'canceled');
+  const expired = await create();
+  time += 601_000;
+  assert.equal((await app.post('/api/checkout/confirm', { orderId: expired.orderId })).body.paymentStatus, 'declined');
+  assert.deepEqual(await receipts(), []);
+  const fresh = await create();
+  assert.equal((await app.post('/api/checkout/confirm', { orderId: fresh.orderId })).body.paymentStatus, 'approved');
+  const state = await app.state();
+  assert.equal(state.policy.id, policyBefore);
+  assert.equal(state.policy.spent, 0);
+  assert.equal((await receipts()).length, 1);
+});
+
+test('a shopper refreshes a pending purchase without submitting another payment', { timeout: 20_000 }, async t => {
+  let hold = true;
+  const { app, receipts } = await useMapSeller(t, { connect: false, chainFactory: async () => {
+    const runtime = await openChain();
+    return { ...runtime, async settle(...args) {
+      const receipt = await runtime.settle(...args);
+      if (hold) throw Object.assign(new Error('Delayed confirmation'), { code: 'SETTLEMENT_PENDING', transaction: receipt.transaction });
+      return receipt;
+    } };
+  } });
+  const { product } = await fetch(app.url + '/api/shop').then(r => r.json());
+  const request = { requestId: randomUUID(), productId: product.id, priceKRW: product.priceKRW };
+  const { orderId } = (await app.post('/api/checkout/order', request)).body;
+  const result = await app.post('/api/checkout/confirm', { orderId });
+  assert.equal(result.status, 202);
+  assert.equal(result.body.paymentStatus, 'confirming');
+  assert.equal(result.body.content, undefined);
+  assert.equal((await app.post('/api/checkout/cancel', { orderId })).body.paymentStatus, 'confirming');
+  const original = (await app.state()).orders[0].transaction;
+  hold = false;
+  let status;
+  const deadline = Date.now() + 9_000;
+  do {
+    status = await fetch(app.url + '/api/checkout/status?id=' + orderId).then(r => r.json());
+    if (status.paymentStatus === 'approved') break;
+    await wait(150);
+  } while (Date.now() < deadline);
+  assert.equal(status.deliveryStatus, 'delivered');
+  assert.deepEqual(status.content.coordinates, [35.18, 129.08]);
+  assert.deepEqual((await receipts()).map(r => r.transaction), [original]);
+});
+
+test('insufficient shopper balance declines before the seller is paid', async t => {
+  const { app, receipts } = await useMapSeller(t, { connect: false, chainFactory: async () => {
+    const runtime = await openChain();
+    return { ...runtime, balance: owner => owner === runtime.info.buyer ? Promise.resolve(0) : runtime.balance(owner) };
+  } });
+  const { availableKRW, product } = await fetch(app.url + '/api/shop').then(r => r.json());
+  assert.equal(availableKRW, 0);
+  const order = await app.post('/api/checkout/order', { requestId: randomUUID(), productId: product.id, priceKRW: product.priceKRW });
+  const result = await app.post('/api/checkout/confirm', { orderId: order.body.orderId });
+  assert.equal(result.body.paymentStatus, 'declined');
+  assert.deepEqual(await receipts(), []);
 });

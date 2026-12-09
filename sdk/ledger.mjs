@@ -20,16 +20,20 @@ export function openLedger(initialProducts, now) {
     };
   }
 
+  function newPolicy(total, perCall, products, ttl) {
+    return { id: randomUUID(), total, perCall, products, spent: 0, reserved: 0,
+      expiresAt: now() + ttl * 1000, revokedAt: null };
+  }
+
   function approve({ total, perCall, products, ttl }) {
     return edit((next) => {
-      const id = randomUUID();
-      const expiresAt = now() + ttl * 1000;
       if (next.current && next.policies[next.current].revokedAt === null) {
         next.policies[next.current].revokedAt = now();
       }
-      next.policies[id] = { id, total, perCall, spent: 0, reserved: 0, products, expiresAt, revokedAt: null };
-      next.current = id;
-      return policyStatus(next.policies[id]);
+      const policy = newPolicy(total, perCall, products, ttl);
+      next.policies[policy.id] = policy;
+      next.current = policy.id;
+      return policyStatus(policy);
     });
   }
 
@@ -41,9 +45,16 @@ export function openLedger(initialProducts, now) {
     });
   }
 
-  function reserve(id, product) {
+  function reserve(id, product, { singlePurchase = false } = {}) {
     return edit((next) => {
-      const policy = next.policies[next.current];
+      if (Object.hasOwn(next.orders, id)) return next.orders[id];
+      let policy = next.policies[next.current];
+      if (singlePurchase) {
+        // One checkout confirmation covers this order only, independently of the console's reusable allowance.
+        policy = newPolicy(product.price, product.price, [product.id], 600);
+        policy.orderId = id;
+        next.policies[policy.id] = policy;
+      }
       const view = policyStatus(policy);
       const order = {
         id, productId: product.id, policyId: policy?.id ?? null, address: product.address, sellerId: product.sellerId,
@@ -71,7 +82,7 @@ export function openLedger(initialProducts, now) {
     if (order?.status !== 'pending') return false;
     if (order.phase === 'submitted') return true;
     const policy = data.policies[order.policyId];
-    return data.current === order.policyId && policyStatus(policy)?.active;
+    return policyStatus(policy)?.active && (policy.orderId === id || data.current === order.policyId);
   }
 
   function submitted(id) {

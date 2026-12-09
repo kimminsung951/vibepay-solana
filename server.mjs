@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { PublicKey } from '@solana/web3.js';
 import { openChain } from './chain/index.mjs';
+import { openCheckout } from './sdk/checkout.mjs';
 import { openLedger } from './sdk/ledger.mjs';
 import { createPaymentFlow } from './sdk/payment.mjs';
 import { loopbackOrigin, readMerchantJson } from './sdk/local-merchant.mjs';
@@ -11,7 +12,10 @@ import { loopbackOrigin, readMerchantJson } from './sdk/local-merchant.mjs';
 const MAX_BODY_BYTES = 16_384;
 const LOOPBACK = '127.0.0.1';
 const ROUTES = new Map([
-  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/', ['shop.html', 'text/html; charset=utf-8']],
+  ['/console', ['index.html', 'text/html; charset=utf-8']],
+  ['/shop.js', ['shop.js', 'text/javascript; charset=utf-8']],
+  ['/shop.css', ['shop.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
 ]);
@@ -170,6 +174,8 @@ export async function startServer({
       id: randomUUID(), seller, name, price, payoutAddress: validatePayout(payoutAddress), kind: '독립 판매자 API',
     });
     product.resourceUrl = resourceUrl;
+    if (typeof listing.displayName === 'string') product.displayName = listing.displayName.trim().slice(0, 80);
+    if (typeof listing.description === 'string') product.description = listing.description.trim().slice(0, 200);
     if (receiptsUrl) product.receiptsUrl = receiptsUrl;
     ledger.addProduct(product);
     return product;
@@ -177,6 +183,12 @@ export async function startServer({
 
   // One catalog import per local session, including simultaneous clicks.
   let connection;
+  function independentMerchant() {
+    connection ??= connectMerchant().catch(error => { connection = undefined; throw error; });
+    return connection;
+  }
+
+  const checkout = openCheckout({ merchant: independentMerchant, chain, ledger, payment, now });
   async function route(request, response) {
     const host = request.headers.host;
     if (!validHosts.has(host) || request.socket.remoteAddress !== LOOPBACK) {
@@ -184,10 +196,21 @@ export async function startServer({
       return send(response, 403, { error: '로컬 주소로만 접속할 수 있습니다.' });
     }
     validate(request.url?.startsWith('/') && !request.url.startsWith('//'), '잘못된 요청 경로입니다.');
-    const { pathname } = new URL(request.url, localOrigin);
+    const { pathname, searchParams } = new URL(request.url, localOrigin);
     if (pathname.startsWith('/merchant/')) return payment.merchant(request, response, pathname.slice('/merchant/'.length));
 
     if (request.method === 'GET' && ROUTES.has(pathname)) return staticFile(response, pathname);
+    if (pathname === '/api/shop' || pathname.startsWith('/api/checkout/')) {
+      if (mode !== 'local') return send(response, 404, { error: '테스트 상점을 이용할 수 없습니다.' });
+      if (request.method === 'GET' && pathname === '/api/shop') {
+        try { return send(response, 200, await checkout.shop()); }
+        catch { return send(response, 503, { error: '지금은 구매 정보를 불러올 수 없어요. 잠시 후 다시 시도해 주세요.' }); }
+      }
+      if (request.method === 'GET' && pathname === '/api/checkout/status') {
+        const result = await checkout.handle('status', searchParams.get('id'));
+        return send(response, result.code, result.body);
+      }
+    }
     if (request.method === 'GET' && pathname === '/api/state') {
       const view = ledger.view();
       const products = await Promise.all(view.products.map(async (product) => ({
@@ -222,7 +245,7 @@ export async function startServer({
       }
     }
 
-    if (request.method !== 'POST' || !['/api/approve', '/api/revoke', '/api/buy', '/api/register', '/api/connect-merchant'].includes(pathname)) {
+    if (request.method !== 'POST' || !['/api/approve', '/api/revoke', '/api/buy', '/api/register', '/api/connect-merchant', '/api/checkout/order', '/api/checkout/confirm', '/api/checkout/cancel'].includes(pathname)) {
       request.resume();
       return send(response, 404, { error: '요청 경로를 찾을 수 없습니다.' });
     }
@@ -236,10 +259,15 @@ export async function startServer({
     }
     const body = await jsonBody(request);
 
+    if (pathname.startsWith('/api/checkout/')) {
+      const action = pathname.slice('/api/checkout/'.length);
+      const result = action === 'order' ? await checkout.create(body) : await checkout.handle(action, body.orderId);
+      return send(response, result.code, result.body);
+    }
+
     if (pathname === '/api/connect-merchant') {
       if (mode !== 'local') return send(response, 400, { error: '이 판매자 예제는 로컬 모드에서 실행합니다.' });
-      connection ??= connectMerchant().catch(error => { connection = undefined; throw error; });
-      const product = await connection;
+      const product = await independentMerchant();
       return send(response, 200, { product: { ...product, balance: await chain.balance(product.address) } });
     }
 
@@ -267,6 +295,7 @@ export async function startServer({
 
     const { id, productId } = body;
     validate(typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id), '요청 ID를 확인해 주세요.');
+    validate(!id.startsWith('co_'), '구매 주문은 구매 화면에서 확인해 주세요.');
     validate(typeof productId === 'string', '상품 ID를 확인해 주세요.');
     const product = ledger.view().products.find((entry) => entry.id === productId);
     if (!product) return send(response, 404, { error: '등록된 상품을 찾을 수 없습니다.' });
