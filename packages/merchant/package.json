@@ -1,0 +1,10 @@
+{
+  "name": "@vibepay/merchant",
+  "version": "0.1.0",
+  "description": "Serve paid JSON resources over x402 on Solana",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "exports": { ".": { "types": "./index.d.mts", "import": "./index.mjs" } },
+  "files": ["index.mjs", "index.d.mts", "README.md"],
+  "dependencies": { "@solana/kit": "8.6.0", "@x402/core": "2.33.0", "@x402/svm": "2.33.0" }
+}
