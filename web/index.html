@@ -1,6 +1,75 @@
-<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VibePay | 결제 콘솔</title><link rel="stylesheet" href="/style.css"><body>
-<nav><b>VibePay</b><span id="network">Solana</span></nav><main><header><small>AGENT PAYMENTS</small><h1>에이전트 결제 콘솔</h1><p>허용할 상품을 고르고 예산을 승인하세요. 각 주문의 대금은 상품 판매자의 지갑으로 전달됩니다.</p></header>
-<section class="budget"><div><small>남은 예산 · demoUSD</small><strong id="remaining">0.00</strong><span id="spent">승인 대기</span></div><div><label>총예산<input id="total" type="number" step=".01" min=".01" value="0.50"></label><label>건당 한도<input id="cap" type="number" step=".01" min=".01" value="0.25"></label><button id="approve">10분간 예산 승인</button><button id="revoke" class="ghost">철회</button></div></section>
-<div class="heading"><h2>판매자와 상품</h2><button id="batch">선택 상품 순서대로 구매</button></div><div id="catalog"></div><div id="notice" role="status">연결 중</div>
-<div class="heading"><h2>주문 영수증</h2><button id="retry" class="light">최근 요청 다시 보내기</button></div><div id="orders"></div>
-<details><summary>판매자 상품 등록</summary><form id="register"><label>판매자<input name="seller" required maxlength="80"></label><label>상품명<input name="name" required maxlength="80"></label><label>단가<input name="price" type="number" step=".01" min=".01" value=".10" required></label><label>수취 지갑 (선택)<input name="address"></label><button>등록</button></form></details></main><script type="module" src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f5f0">
+  <title>VibePay | 에이전트 결제</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="bar">
+    <nav class="shell" aria-label="주 메뉴">
+      <a class="brand" href="/" aria-label="VibePay 홈"><span class="brand-icon" aria-hidden="true">V</span>VibePay</a>
+      <div class="navlinks"><a href="#market">마켓</a><a href="#history">거래 내역</a></div>
+      <span id="network" class="network">Solana 연결 중</span>
+    </nav>
+  </header>
+  <main class="shell">
+    <header class="intro">
+      <div><h1>에이전트 결제</h1><p>에이전트에 지출 범위를 정해 주세요. 결제 대금은 각 판매자의 Solana 지갑으로 들어갑니다.</p></div>
+      <div class="wallet"><span>구매자 지갑</span><code id="buyer">연결 중</code></div>
+    </header>
+
+    <div class="workspace">
+      <section class="budget" aria-labelledby="budget-title">
+        <div class="budget-head"><h2 id="budget-title">결제 권한</h2><span id="policy-status" class="status">승인 대기</span></div>
+        <div class="balance">
+          <span id="balance-label">남은 승인 예산</span>
+          <div><strong id="remaining">0.00</strong> <span class="currency">demoUSD</span></div>
+          <div class="meter"><div id="budget-fill"></div></div>
+          <div id="spent">예산을 승인하면 여기에서 잔액을 확인할 수 있어요.</div>
+        </div>
+        <div id="scope" class="scope">마켓에서 상품을 선택해 주세요.</div>
+        <form id="approval">
+          <div class="limits">
+            <label>총예산<input id="total" type="number" step=".01" min=".01" value="0.50" required></label>
+            <label>건당 한도<input id="cap" type="number" step=".01" min=".01" value="0.25" required></label>
+          </div>
+          <button id="approve" disabled>10분간 예산 승인</button>
+          <button id="revoke" type="button" class="quiet" hidden>결제 권한 철회</button>
+        </form>
+      </section>
+
+      <section id="market" aria-labelledby="market-title">
+        <div class="heading"><div><h2 id="market-title">상품 마켓</h2><p id="catalog-count">판매자 정보를 불러오는 중</p></div><button id="open-register" class="outline" disabled>＋ 상품 등록</button></div>
+        <div id="catalog" aria-label="판매자별 상품"></div>
+        <div class="checkout">
+          <div><strong id="selection-total">0개 선택</strong><small id="selection-state">승인할 상품을 선택해 주세요.</small></div>
+          <button id="batch" disabled>선택 상품 결제 <span aria-hidden="true">↗</span></button>
+        </div>
+      </section>
+    </div>
+    <div id="notice" role="status">결제 환경에 연결 중입니다.</div>
+
+    <section id="history" aria-labelledby="history-title">
+      <div class="heading"><div><h2 id="history-title">거래 내역</h2><p>주문을 열어 판매자 수취 정보와 거래 서명을 확인하세요.</p></div><button id="retry" class="outline" disabled>같은 요청 다시 보내기</button></div>
+      <div id="orders"><div class="empty">아직 거래 내역이 없어요.</div></div>
+    </section>
+  </main>
+
+  <dialog id="seller-dialog" aria-labelledby="register-title">
+    <form id="register">
+      <div class="heading"><h2 id="register-title">판매 상품 등록</h2><button type="button" id="close-register" class="outline" aria-label="닫기">×</button></div>
+      <label>판매자명<input name="seller" required maxlength="80" placeholder="판매자 이름"></label>
+      <label>상품명<input name="name" required maxlength="80" placeholder="상품 이름"></label>
+      <label>단가 (demoUSD)<input name="price" type="number" step=".01" min=".01" value=".10" required></label>
+      <label>Solana 수취 지갑 (선택)<input name="address" maxlength="44" placeholder="지갑 주소를 붙여넣으세요"></label>
+      <small>주소를 비우면 기존 판매자는 등록 지갑을 사용하고, 신규 판매자는 시연용 지갑을 생성합니다.</small>
+      <p id="register-error" role="status" hidden></p>
+      <button id="submit-register">상품 등록</button>
+    </form>
+  </dialog>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

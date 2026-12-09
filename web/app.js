@@ -1,21 +1,262 @@
-const el=id=>document.getElementById(id);
-const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const usd=a=>(Number(a??0)/1e6).toFixed(2), short=s=>s?s.slice(0,8)+'…'+s.slice(-6):'';
-let state,selected=new Set(),seen=new Set(),last=null,busy=false;
-async function post(path,body){const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok&&!data.status)throw Error(data.error||'요청 실패');return data}
-async function render(){const res=await fetch('/api/state');state=await res.json();const p=state.policy;
- el('network').textContent=state.mode==='devnet'?'Solana Devnet':'Solana / Local LiteSVM';
- el('remaining').textContent=usd(p?.remaining);el('spent').textContent=p?(p.active?'승인됨':'비활성')+'　결제 '+usd(p.spent)+' / '+usd(p.total):'승인 대기';
- for(const x of state.products)if(!seen.has(x.id)){seen.add(x.id);selected.add(x.id)}
- el('catalog').innerHTML=state.products.map(x=>'<div class="product"><header><small>'+escape(x.seller)+'</small><input aria-label="허용할 상품" type="checkbox" data-select="'+escape(x.id)+'" '+(selected.has(x.id)?'checked':'')+'></header><h3>'+escape(x.name)+'</h3><p title="'+escape(x.address)+'">'+escape(short(x.address))+'</p><footer><b>수취 '+usd(x.balance)+'</b><button data-buy="'+escape(x.id)+'">'+usd(x.price)+' 구매</button></footer></div>').join('');
- el('orders').innerHTML=state.orders.length?state.orders.map(o=>{const x=state.products.find(v=>v.id===o.productId);return '<div class="receipt"><b class="'+escape(o.status)+'">'+({paid:'정산 완료',denied:'결제 차단',pending:'확인 중'}[o.status]||'확인 중')+'</b><span>'+escape(x?.seller)+' / '+escape(x?.name)+'</span><span>'+usd(o.amount)+'</span><code title="'+escape(o.transaction)+'">'+escape(o.reason||short(o.transaction)||'확인 중')+'</code></div>'}).join(''):'<div class="empty">구매한 상품의 판매자와 거래 서명이 여기에 표시됩니다.</div>'}
-async function act(fn){if(busy)return;busy=true;try{await fn();await render()}catch(e){el('notice').textContent=e.message}finally{busy=false}}
-async function buy(productId,id=crypto.randomUUID()){last={id,productId};const o=await post('buy',last);el('notice').textContent=o.status==='paid'?'판매자 수취액과 거래 서명을 확인했습니다.':o.reason||o.status;await render()}
-el('approve').onclick=()=>act(async()=>{await post('approve',{total:Math.round(+el('total').value*1e6),perCall:Math.round(+el('cap').value*1e6),products:[...selected],ttl:600});el('notice').textContent='선택 상품의 지출을 10분간 승인했습니다.'});
-el('revoke').onclick=()=>act(async()=>{await post('revoke',{});el('notice').textContent='결제 권한을 철회했습니다.'});
-el('catalog').onchange=e=>{const id=e.target.dataset.select;if(id)e.target.checked?selected.add(id):selected.delete(id)};
-el('catalog').onclick=e=>{const id=e.target.dataset.buy;if(id)act(()=>buy(id))};
-el('batch').onclick=()=>act(async()=>{for(const id of selected)await buy(id)});
-el('retry').onclick=()=>act(async()=>{if(last){await buy(last.productId,last.id);el('notice').textContent='같은 요청 ID의 결과를 조회했습니다.'}});
-el('register').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);act(async()=>{await post('register',{seller:f.get('seller'),name:f.get('name'),price:Math.round(+f.get('price')*1e6),...(f.get('address')?{payoutAddress:f.get('address')}:{})});e.target.reset();el('notice').textContent='상품이 등록되었습니다. 구매 전에 권한을 승인하세요.'})};
-await render();el('notice').textContent='시연용 지갑이 준비되었습니다.';
+const el = id => document.getElementById(id);
+const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[char]);
+const amount = units => (Number(units ?? 0) / 1e6).toLocaleString('en-US', {
+  minimumFractionDigits: 2, maximumFractionDigits: 6,
+});
+const units = input => Math.round(Number(input) * 1e6);
+const short = value => value ? value.slice(0, 8) + '…' + value.slice(-6) : '';
+const time = value => new Date(value).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+const labels = { paid: '정산 완료', denied: '결제 차단', pending: '확인 중' };
+
+let state;
+let selected = new Set();
+let last = null;
+let busy = false;
+
+async function request(path, body) {
+  const res = await fetch('/api/' + path, body === undefined ? undefined : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok && !data.status) throw Error(data.error || '요청에 실패했습니다.');
+  return data;
+}
+
+function activePolicy() {
+  const policy = state?.policy;
+  return policy?.active && policy.expiresAt > Date.now() ? policy : null;
+}
+
+function notice(text, tone = '') {
+  el('notice').textContent = text;
+  el('notice').dataset.tone = tone;
+}
+
+function updateControls() {
+  if (!state) return;
+  const policy = state.policy;
+  const active = activePolicy();
+  const sameScope = active && selected.size === active.products.length &&
+    active.products.every(id => selected.has(id));
+  const chosen = state.products.filter(product => selected.has(product.id));
+  const total = chosen.reduce((sum, product) => sum + product.price, 0);
+
+  el('approve').disabled = busy || !chosen.length;
+  el('approve').textContent = active ? '10분간 권한 다시 승인' : '10분간 예산 승인';
+  el('revoke').hidden = !active;
+  el('revoke').disabled = busy;
+  el('batch').disabled = busy || !active || !chosen.length;
+  el('retry').disabled = busy || !last;
+  el('open-register').disabled = busy;
+  el('submit-register').disabled = busy;
+  el('selection-total').textContent = chosen.length + '개 선택 · ' + amount(total) + ' demoUSD';
+  el('selection-state').textContent = !chosen.length ? '상품을 선택해 주세요.' :
+    !active ? '결제하려면 먼저 예산을 승인해 주세요.' :
+    !sameScope ? '선택 목록과 현재 승인 범위가 달라요.' :
+    total > active.remaining || chosen.some(product => product.price > active.perCall) ?
+      '한도를 넘는 주문은 자동으로 차단돼요.' : '선택 순서에 따라 결제를 요청해요.';
+
+  const status = active ? '승인 활성' : policy?.revokedAt ? '권한 철회' : policy ? '기간 만료' : '승인 대기';
+  el('policy-status').textContent = status;
+  el('policy-status').classList.toggle('active', Boolean(active));
+  el('balance-label').textContent = policy && !active ? '종료 시 남은 예산' : '남은 승인 예산';
+  el('remaining').textContent = amount(policy?.remaining);
+  el('budget-fill').style.width = policy ? Math.min(100, (policy.spent + policy.reserved) / policy.total * 100) + '%' : '0%';
+  el('spent').textContent = policy
+    ? '사용 ' + amount(policy.spent) + ' / ' + amount(policy.total) +
+      (policy.reserved ? ' · 처리 중 ' + amount(policy.reserved) : '')
+    : '예산을 승인하면 여기에서 잔액을 확인할 수 있어요.';
+  el('scope').textContent = active
+    ? '승인 상품 ' + active.products.length + '개 · 건당 ' + amount(active.perCall) + ' · ' + time(active.expiresAt) + ' 만료'
+    : '마켓에서 상품을 선택해 주세요.';
+
+  for (const row of el('catalog').querySelectorAll('.product')) {
+    const id = row.dataset.product;
+    const allowed = active?.products.includes(id);
+    row.querySelector('.scope-tag').textContent = allowed ? '승인 범위' : active ? '범위 밖' : '승인 전';
+    row.querySelector('.scope-tag').classList.toggle('allowed', Boolean(allowed));
+    row.querySelector('[data-buy]').disabled = busy || !active;
+    row.querySelector('[data-select]').disabled = busy;
+  }
+}
+
+function receipt(order) {
+  const product = state.products.find(item => item.id === order.productId);
+  const signature = order.transaction;
+  const received = Number.isSafeInteger(order.balanceAfter) && Number.isSafeInteger(order.balanceBefore)
+    ? order.balanceAfter - order.balanceBefore : null;
+  const checked = order.status === 'paid' && product?.address === order.address &&
+    received === order.amount && Boolean(signature);
+  const explorer = state.mode === 'devnet' && signature ?
+    '<a class="outline explorer" href="https://explorer.solana.com/tx/' + encodeURIComponent(signature) +
+    '?cluster=devnet" target="_blank" rel="noopener noreferrer">Solana Explorer ↗</a>' : '';
+  return `<details class="receipt" data-order="${escape(order.id)}">
+    <summary>
+      <span class="tag ${escape(order.status)}">${labels[order.status] || labels.pending}</span>
+      <span class="order-title"><strong>${escape(order.name || product?.name)}</strong><span>${escape(order.seller || product?.seller)}</span></span>
+      <span class="order-amount">${amount(order.amount)} <small>demoUSD</small></span>
+      <span aria-hidden="true" class="chevron">⌄</span>
+    </summary>
+    <div class="receipt-body">
+      ${checked ? '<p class="confirmation">✓ 등록 수취 지갑과 입금액이 일치합니다.</p>' : ''}
+      ${order.reason ? '<p class="receipt-reason">' + escape(order.reason) + '</p>' : ''}
+      <dl>
+        <div><dt>판매자 수취 지갑</dt><dd><code>${escape(order.address) || '—'}</code></dd></div>
+        ${checked ? '<div><dt>마켓 등록 지갑</dt><dd><code>' + escape(product.address) + '</code></dd></div>' : ''}
+        <div><dt>요청 금액</dt><dd>${amount(order.amount)} demoUSD</dd></div>
+        ${received === null ? '' : '<div><dt>수취 잔액 증가</dt><dd data-received>' + amount(received) + ' demoUSD</dd></div>'}
+        <div><dt>거래 서명</dt><dd><code data-signature>${escape(signature) || '—'}</code></dd></div>
+        <div><dt>요청 ID</dt><dd><code>${escape(order.id)}</code></dd></div>
+      </dl>
+      ${signature && state.mode !== 'devnet' ? '<small>로컬 Solana 실행 환경에서 생성한 거래 서명입니다.</small>' : ''}
+      ${explorer}
+    </div>
+  </details>`;
+}
+
+async function refresh() {
+  const openOrders = new Set([...el('orders').querySelectorAll('[open]')].map(row => row.dataset.order));
+  const first = !state;
+  state = await request('state');
+  if (first) {
+    selected = new Set(state.policy?.products ?? state.products.map(product => product.id));
+    const latest = state.orders[0];
+    if (latest) last = { id: latest.id, productId: latest.productId };
+  }
+
+  el('network').textContent = state.mode === 'devnet' ? 'Solana Devnet' : 'Solana · Local LiteSVM';
+  el('buyer').textContent = short(state.buyer);
+  el('buyer').title = state.buyer;
+  const sellers = new Set(state.products.map(product => product.sellerId)).size;
+  el('catalog-count').textContent = '판매자 ' + sellers + '곳 · 상품 ' + state.products.length + '개';
+  el('catalog').innerHTML = state.products.map((product, index) => `<article class="product" data-product="${escape(product.id)}">
+    <label class="choose"><input type="checkbox" data-select="${escape(product.id)}" aria-label="${escape(product.name)} 선택" ${selected.has(product.id) ? 'checked' : ''}></label>
+    <div class="merchant-icon icon-${index % 3}" aria-hidden="true">${escape([...product.seller][0])}</div>
+    <div class="product-info">
+      <div class="product-meta"><span>${escape(product.seller)}</span><span class="scope-tag"></span></div>
+      <h3>${escape(product.name)}</h3>
+      <code class="address" title="${escape(product.address)}">지갑 ${escape(short(product.address))}</code>
+    </div>
+    <div class="payout"><span>판매자 잔액</span><strong>${amount(product.balance)} <small>demoUSD</small></strong></div>
+    <button class="outline buy" data-buy="${escape(product.id)}" aria-label="${escape(product.name)} ${amount(product.price)} demoUSD 결제">${amount(product.price)} <span>결제</span></button>
+  </article>`).join('');
+  el('orders').innerHTML = state.orders.map(receipt).join('') || '<div class="empty">아직 거래 내역이 없어요.</div>';
+  for (const row of el('orders').querySelectorAll('.receipt')) row.open = openOrders.has(row.dataset.order);
+  updateControls();
+}
+
+async function run(action, errorTarget) {
+  if (busy) return;
+  busy = true;
+  updateControls();
+  try {
+    await action();
+    await refresh();
+  } catch (error) {
+    notice(error.message, 'error');
+    if (errorTarget) {
+      errorTarget.hidden = false;
+      errorTarget.textContent = error.message;
+    }
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+async function buy(productId, id = crypto.randomUUID()) {
+  last = { id, productId };
+  return request('buy', last);
+}
+
+el('approval').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    await request('approve', {
+      total: units(el('total').value),
+      perCall: units(el('cap').value),
+      products: [...selected],
+      ttl: 600,
+    });
+    notice('선택한 상품의 결제 권한을 10분간 승인했어요.', 'success');
+  });
+};
+
+el('revoke').onclick = () => run(async () => {
+  await request('revoke', {});
+  notice('결제 권한을 철회했어요. 새 결제를 시작하려면 다시 승인해 주세요.');
+});
+
+el('catalog').onchange = event => {
+  const id = event.target.dataset.select;
+  if (!id) return;
+  if (event.target.checked) selected.add(id);
+  else selected.delete(id);
+  updateControls();
+};
+
+el('catalog').onclick = event => {
+  const id = event.target.closest('[data-buy]')?.dataset.buy;
+  if (!id) return;
+  run(async () => {
+    notice('결제 요청을 처리하고 있어요.');
+    const order = await buy(id);
+    notice(order.status === 'paid' ? order.seller + ' 지갑으로 정산했어요.' : order.reason || labels[order.status],
+      order.status === 'paid' ? 'success' : order.status === 'denied' ? 'error' : '');
+  });
+};
+
+el('batch').onclick = () => run(async () => {
+  const orders = [];
+  const queue = state.products.filter(product => selected.has(product.id)).map(product => product.id);
+  for (const id of queue) {
+    notice('결제 요청 처리 중 (' + (orders.length + 1) + '/' + queue.length + ')');
+    orders.push(await buy(id));
+    await refresh();
+  }
+  const counts = Object.keys(labels).map(status => orders.filter(order => order.status === status).length);
+  notice(counts.map((count, index) => count ? Object.values(labels)[index] + ' ' + count + '건' : '')
+    .filter(Boolean).join(' · '), counts[1] ? 'error' : counts[2] ? '' : 'success');
+});
+
+el('retry').onclick = () => run(async () => {
+  if (!last) return;
+  const order = await buy(last.productId, last.id);
+  notice('같은 요청 ID의 결과 · ' + labels[order.status] + (order.reason ? ' · ' + order.reason : ''),
+    order.status === 'paid' ? 'success' : order.status === 'denied' ? 'error' : '');
+});
+
+el('open-register').onclick = () => el('seller-dialog').showModal();
+el('close-register').onclick = () => el('seller-dialog').close();
+el('register').onsubmit = event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fields = new FormData(form);
+  const address = fields.get('address').trim();
+  el('register-error').hidden = true;
+  run(async () => {
+    const { product } = await request('register', {
+      seller: fields.get('seller'),
+      name: fields.get('name'),
+      price: units(fields.get('price')),
+      ...(address ? { payoutAddress: address } : {}),
+    });
+    selected.add(product.id);
+    form.reset();
+    el('seller-dialog').close();
+    notice('상품을 등록했어요. 새 상품이 포함된 결제 권한을 승인해 주세요.', 'success');
+  }, el('register-error'));
+};
+
+try {
+  await refresh();
+  notice('시연용 결제 환경이 준비됐어요.');
+  setInterval(updateControls, 1000);
+} catch {
+  el('network').textContent = '연결 실패';
+  notice('결제 서버에 연결할 수 없어요. 서버를 실행한 뒤 페이지를 새로고침해 주세요.', 'error');
+}
