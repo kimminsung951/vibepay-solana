@@ -17,7 +17,6 @@ let state;
 let selected = new Set();
 let last = null;
 let busy = false;
-let refreshTimer;
 let backgroundRefresh;
 let pendingOrders = new Set();
 let noticeOrders = [];
@@ -65,23 +64,20 @@ function showOrderNotice(orders, text, tone = '') {
   }
 }
 
-function scheduleRefresh() {
-  clearTimeout(refreshTimer);
-  if (busy || !pendingOrders.size) return;
-  refreshTimer = setTimeout(async () => {
-    backgroundRefresh = refresh(true);
-    try {
-      await backgroundRefresh;
-    } catch {
-      if (!busy) {
-        refreshFailed = true;
-        renderNotice();
-      }
-    } finally {
-      backgroundRefresh = undefined;
-      scheduleRefresh();
+async function tick() {
+  updateControls();
+  if (busy || backgroundRefresh || !pendingOrders.size) return;
+  backgroundRefresh = refresh(true);
+  try {
+    await backgroundRefresh;
+  } catch {
+    if (!busy) {
+      refreshFailed = true;
+      renderNotice();
     }
-  }, 1000);
+  } finally {
+    backgroundRefresh = undefined;
+  }
 }
 
 function updateControls() {
@@ -230,7 +226,6 @@ async function refresh(background = false) {
 async function run(action, errorTarget) {
   if (busy) return;
   busy = true;
-  clearTimeout(refreshTimer);
   updateControls();
   try {
     await backgroundRefresh?.catch(() => {});
@@ -252,7 +247,6 @@ async function run(action, errorTarget) {
   } finally {
     busy = false;
     updateControls();
-    scheduleRefresh();
   }
 }
 
@@ -364,8 +358,7 @@ el('register').onsubmit = event => {
 try {
   await refresh();
   notice('시연용 결제 환경이 준비됐어요.');
-  scheduleRefresh();
-  setInterval(updateControls, 1000);
+  setInterval(tick, 1000);
 } catch {
   el('network').textContent = '연결 실패';
   notice('결제 서버에 연결할 수 없어요. 서버를 실행한 뒤 페이지를 새로고침해 주세요.', 'error');

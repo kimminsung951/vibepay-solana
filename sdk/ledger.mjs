@@ -1,31 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, fsyncSync, mkdtempSync, openSync, renameSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 export function openLedger(initialProducts, now) {
-  const directory = mkdtempSync(join(tmpdir(), 'vibepay-ledger-'));
-  const file = join(directory, 'journal.json');
   let data = { current: null, policies: {}, products: initialProducts, orders: {} };
-
-  function commit(next) {
-    const staging = join(directory, 'journal.next');
-    const fd = openSync(staging, 'w', 0o600);
-    try {
-      writeFileSync(fd, JSON.stringify(next));
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(staging, file);
-    data = next;
-  }
-  commit(data);
 
   function edit(update) {
     const next = structuredClone(data);
     const result = update(next);
-    commit(next);
+    data = next;
     return result;
   }
 

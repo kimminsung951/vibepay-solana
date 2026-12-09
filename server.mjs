@@ -145,12 +145,8 @@ export async function startServer({
 
   function merchantUrl(path) {
     validate(typeof path === 'string' && path.startsWith('/'), '판매자 API 경로가 올바르지 않습니다.');
-    let url;
-    try {
-      url = new URL(path, sellerOrigin);
-    } catch {
-      throw new RequestError(400, '판매자 API 주소가 올바르지 않습니다.');
-    }
+    const url = URL.parse(path, sellerOrigin);
+    validate(url, '판매자 API 주소가 올바르지 않습니다.');
     validate(url.origin === sellerOrigin && !url.username && !url.password && !url.hash, '등록된 판매자 주소가 필요합니다.');
     return url.href;
   }
