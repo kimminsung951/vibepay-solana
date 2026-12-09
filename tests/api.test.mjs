@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
+import { createServer as reservePort } from 'node:net';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as wait } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { openChain } from '../chain/index.mjs';
@@ -224,4 +229,114 @@ test('multiple products share one merchant and payout wallet, with explicit payo
   assert.equal((await buy(app, 'merchant-second', products[1].id)).body.balanceAfter, 275_000);
   const state = await app.state();
   assert.ok(state.products.filter((p) => p.sellerId === products[0].sellerId).every((p) => p.balance === 275_000));
+});
+
+async function useMapSeller(t, options = {}) {
+  const port = reservePort().listen(0, '127.0.0.1');
+  await once(port, 'listening');
+  const merchantPort = port.address().port;
+  const merchantOrigin = 'http://127.0.0.1:' + merchantPort;
+  let app;
+  try {
+    app = await useApp(t, { ...options, merchantOrigin });
+  } finally {
+    await new Promise(resolve => port.close(resolve));
+  }
+  const seller = spawn(process.execPath, [fileURLToPath(new URL('../packages/merchant/map-server.mjs', import.meta.url))], {
+    env: { ...process.env, MERCHANT_PORT: String(merchantPort), VIBEPAY_CONSOLE_ORIGIN: app.url },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const exited = once(seller, 'exit');
+  t.after(async () => { seller.kill(); await exited; });
+  await Promise.race([once(seller.stdout, 'data'), exited.then(() => { throw Error('Seller stopped during startup'); })]);
+  const [one, another] = await Promise.all([app.post('/api/connect-merchant', {}), app.post('/api/connect-merchant', {})]);
+  assert.equal(one.status, 200);
+  const product = one.body.product;
+  assert.equal(product.id, another.body.product.id);
+  assert.equal(product.resourceUrl, merchantOrigin + '/maps/busan');
+  assert.equal(product.address, (await fetch(merchantOrigin + '/catalog').then(r => r.json())).payoutAddress);
+  return { app, product, receipts: () => fetch(merchantOrigin + '/receipts').then(r => r.json()) };
+}
+
+test('console buys a separate SDK merchant resource once and its receipt matches the seller deposit', { timeout: 25_000 }, async t => {
+  const { app, product, receipts } = await useMapSeller(t);
+  assert.equal((await fetch(product.resourceUrl)).status, 402);
+  assert.deepEqual(await receipts(), []);
+  assert.equal((await buy(app, 'no-budget', product.id)).status, 403);
+  await approve(app, { total: 100_000, perCall: 100_000, products: [product.id] });
+  const [one, duplicate] = await Promise.all([buy(app, 'first-map', product.id), buy(app, 'first-map', product.id)]);
+  assert.equal(one.status, 200);
+  assert.deepEqual(duplicate.body, one.body);
+  assert.deepEqual(one.body.content, { city: '부산', coordinates: [35.18, 129.08] });
+  assert.equal(one.body.challengeStatus, 402);
+  assert.equal(one.body.balanceBefore, 0);
+  assert.equal(one.body.balanceAfter, product.price);
+  const records = await receipts();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].seller, product.address);
+  assert.equal(records[0].sellerTokenAccount, one.body.sellerTokenAccount);
+  assert.equal(records[0].transaction, one.body.transaction);
+  const sellerRecord = await fetch(one.body.sellerReceiptUrl);
+  assert.equal(sellerRecord.status, 200);
+  assert.deepEqual(await sellerRecord.json(), records[0]);
+  assert.equal(records[0].balanceAfter - records[0].balanceBefore, product.price);
+  assert.equal((await app.state()).policy.remaining, 0);
+});
+
+test('delayed external confirmation recovers automatically after revocation with the original signed transfer', { timeout: 25_000 }, async t => {
+  let delayOnce = true;
+  const { app, product, receipts } = await useMapSeller(t, { chainFactory: async () => {
+    const chain = await openChain('local');
+    return { ...chain, async settle(...args) {
+      const receipt = await chain.settle(...args);
+      if (delayOnce) {
+        delayOnce = false;
+        throw Object.assign(new Error('Deferred receipt'), { code: 'SETTLEMENT_PENDING', transaction: receipt.transaction });
+      }
+      return receipt;
+    } };
+  } });
+  await approve(app, { products: [product.id] });
+  const late = await buy(app, 'delayed-map', product.id);
+  assert.equal(late.status, 202);
+  assert.equal(Object.hasOwn(late.body, 'content'), false);
+  await app.post('/api/revoke', {});
+  let view;
+  const deadline = Date.now() + 8_000;
+  do {
+    view = await app.state();
+    if (view.orders[0].status !== 'pending') break;
+    await wait(120);
+  } while (Date.now() < deadline);
+  const recovered = view.orders[0];
+  assert.equal(recovered.status, 'paid');
+  assert.equal(recovered.transaction, late.body.transaction);
+  assert.deepEqual(recovered.content.coordinates, [35.18, 129.08]);
+  assert.equal(view.policy.reserved, 0);
+  assert.equal(view.policy.spent, product.price);
+  assert.equal(view.products.find(p => p.id === product.id).balance, product.price);
+  assert.equal((await buy(app, 'delayed-map', product.id)).body.transaction, recovered.transaction);
+  assert.deepEqual((await receipts()).map(r => r.transaction), [recovered.transaction]);
+});
+
+test('lost merchant content never reverses a verified payout or charges it again', { timeout: 25_000 }, async t => {
+  const { app, product, receipts } = await useMapSeller(t);
+  const actualFetch = globalThis.fetch;
+  let replies = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const result = await actualFetch(url, options);
+    if (url !== product.resourceUrl || !options?.headers?.['payment-signature']) return result;
+    // The first paid response is lost; the seller then reports its cached content expired.
+    await result.body.cancel();
+    return new Response(null, { status: ++replies === 1 ? 503 : 410 });
+  });
+  await approve(app, { products: [product.id] });
+  assert.equal((await buy(app, 'lost-content', product.id)).status, 202);
+  const { body } = await buy(app, 'lost-content', product.id);
+  assert.equal(body.status, 'paid');
+  assert.equal(Object.hasOwn(body, 'content'), false);
+  assert.ok(body.deliveryError);
+  assert.equal(body.balanceAfter - body.balanceBefore, product.price);
+  assert.deepEqual((await receipts()).map(r => r.transaction), [body.transaction]);
+  assert.equal((await app.state()).policy.spent, product.price);
 });

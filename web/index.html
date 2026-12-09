@@ -42,7 +42,13 @@
       </section>
 
       <section id="market" aria-labelledby="market-title">
-        <div class="heading"><div><h2 id="market-title">콘텐츠 마켓</h2><p id="catalog-count">판매자 정보를 불러오는 중</p></div><button id="open-register" class="outline" disabled>＋ 상품 등록</button></div>
+        <div class="heading">
+          <div><h2 id="market-title">콘텐츠 마켓</h2><p id="catalog-count">판매자 정보를 불러오는 중</p></div>
+          <div class="market-actions">
+            <button id="connect-merchant" type="button" class="outline" hidden disabled>독립 판매자 연결</button>
+            <button id="open-register" type="button" class="outline" disabled>＋ 상품 등록</button>
+          </div>
+        </div>
         <p id="market-disclosure">서비스명은 이용 예시입니다. 제휴·플랫폼 연동 없이 독립 테스트 지갑과 시연 가격(demoUSD)을 사용합니다.</p>
         <div id="catalog" aria-label="판매자별 상품"></div>
         <div class="checkout">

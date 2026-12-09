@@ -1,48 +1,65 @@
 # VibePay
 
-여러 판매자의 상품 대금을 각 판매자 지갑으로 보내는 Solana 에이전트 결제 PoC입니다. 구매자가 서명한 x402 결제 요청을 검증하고, SPL Token 프로그램을 실행한 뒤 각 판매자의 토큰 계정에서 수취액을 읽습니다.
+구매자가 상품, 총예산, 건당 한도를 정하면 에이전트가 그 범위 안에서 여러 판매자에게 Solana 토큰을 보내는 결제 PoC입니다. 독립 판매자 API에 결제한 뒤 콘솔에서 유료 응답을 열고, 판매자의 수취 기록과 거래 서명을 대조할 수 있습니다.
 
-## 판매자 SDK
+## 독립 판매자에게 첫 결제 보내기
 
-Node.js에서 `paidRoute`에 상품 URL, 가격, 수취 지갑과 JSON 응답 함수를 전달하면 기존 GET API에 x402 결제를 붙일 수 있습니다. 가격은 SPL 토큰의 최소 단위로 지정합니다. 구매자가 유효한 결제를 제출하면 판매자가 대금을 받고 구매자는 상품과 영수증을 받습니다.
+Node.js 22.16 이상에서 저장소를 받은 뒤 두 터미널을 같은 프로젝트 폴더에서 엽니다.
 
-```sh
-npm ci
-npm run example:merchant
-```
-
-예제는 임시 HTTP 서버와 LiteSVM에서 한 건을 결제하고 판매자의 잔액을 출력합니다. [판매자 연동 가이드와 설치 방법](packages/merchant/README.md) · [실행 예제](packages/merchant/example.mjs)
-
-## 체인 데모 실행
+**터미널 1 · 구매자 콘솔과 로컬 Solana 실행 환경**
 
 ```sh
 npm ci
-npm run test:chain
-node chain/demo.mjs local
-```
-
-로컬 데모는 LiteSVM에서 세 판매자에게 실험용 SPL 토큰 demoUSD를 전송합니다. 생성된 테스트 지갑과 토큰은 해당 실행에만 사용됩니다. 공개 Devnet 정산은 테스트 SOL 확보 후 확인할 단계입니다.
-
-[구현 및 Devnet 실행 안내](chain/README.md) · [로컬 실행 기록](chain/local-evidence.json)
-
-## 결제 콘솔 실행 / Run the console
-
-Use Node.js 22.16+ (tested on Node 22.22). From the repository root:
-
-```sh
-npm ci
-npm test
 npm start
 ```
 
-Open http://127.0.0.1:4371. Approve the default 0.50 demoUSD allowance, then buy the selected three products. Seller balances increase by 0.10, 0.15 and 0.20. Retry the latest request to recover its receipt. A new 0.10 purchase exceeds the remaining 0.05 and is denied before signing.
+**터미널 2 · 독립 판매자 API**
 
-콘텐츠 마켓에는 네이버웹툰 미리보기, 카카오페이지 웹소설 대여, 포스타입 유료 포스트를 구매 예시로 담았습니다. 각 주문은 독립 테스트 판매자의 지갑에 시연 가격으로 정산됩니다. 거래 내역에서 판매자의 수취액과 서명을 확인하거나, 정산한 주문의 구매 확인서를 열 수 있습니다. 플랫폼 콘텐츠 열람 및 제휴 결제는 제공하지 않습니다.
+```sh
+npm run merchant
+```
 
-새 판매자는 화면 하단에서 상품과 수취 주소를 등록할 수 있습니다. 같은 판매자의 추가 상품은 같은 수취 지갑을 사용합니다. 시연용 지갑, 서명자와 예산 정책은 로컬 단일 사용자 세션에서 작동합니다. 구매 도구는 결정적 정책 실행기입니다. 각 요청은 실제 HTTP 402 교환과 서명 검증을 거치며 기본 전송은 LiteSVM에서 SPL Token 프로그램을 실행합니다. 로컬 재시작 시 새 세션을 시작합니다.
+1. [구매자 콘솔](http://127.0.0.1:4371)에서 **독립 판매자 연결**을 누릅니다. 부산 지도 스튜디오의 ‘부산 지도 좌표 조회’와 수취 지갑이 마켓에 나타납니다. 연결은 가격과 수취처만 등록합니다.
+2. 이 상품만 선택하고 **10분간 예산 승인**을 누릅니다. 상품의 **0.10 결제**를 누르면 에이전트가 판매자에게 가격을 요청하고 서명한 결제를 보냅니다.
+3. 거래 내역에서 주문을 펼칩니다. 첫 구매의 수취 잔액은 **0.00 → 0.10 demoUSD**이고, 판매자의 유료 응답에는 부산 좌표 `[35.18, 129.08]`가 들어 있습니다.
+4. 영수증에서 **이 거래의 수취 기록 열기**를 누릅니다. 판매자 서버가 같은 거래 서명, 수취 주소, 전후 잔액을 직접 반환합니다. [판매자의 전체 수취 기록](http://127.0.0.1:4380/receipts)도 확인할 수 있습니다. 판매자 API의 금액은 토큰 최소 단위로 표시합니다. `100000`이 `0.10 demoUSD`입니다.
+5. 콘솔에서 **같은 요청 다시 보내기**를 누릅니다. 기존 주문과 콘텐츠가 다시 표시되고 판매자 수취 기록은 한 건입니다.
 
-## Submission
+### 두 프로세스가 맡는 일
 
-[Project deck / 프로젝트 소개서 (한국어 + English)](artifacts/VibePay-Pitch.pdf)
+| 구성 | 역할 |
+| --- | --- |
+| 구매자 콘솔 · 기본 포트 4371 | 예산 예약, 가격·수취인·상품 주소 검사, 구매자 서명, 주문과 영수증 표시 |
+| 독립 판매자 · 기본 포트 4380 | 자신의 테스트 지갑 생성, 상품과 단가 게시, SDK의 `paidRoute`로 HTTP 402 발행, 정산 후 유료 JSON 전달 |
+| 로컬 정산 서비스 · 콘솔 프로세스 | 두 프로세스가 같은 LiteSVM을 사용하도록 결제 조건 발행과 서명 검증·전송을 제공. 판매자가 받은 토큰 계정의 잔액 변화를 읽어 거래 서명과 함께 반환 |
 
-Public Devnet execution can be requested with `CHAIN_MODE=devnet npm start`. It depends on test SOL availability. The verified receipts are local LiteSVM executions with the disposable demoUSD mint, not mainnet USDC receipts.
+판매자는 [상품 목록](http://127.0.0.1:4380/catalog)과 유료 경로를 자체 HTTP 서버에서 제공합니다. 콘솔의 내부 인증 정보와 서명 키는 판매자에게 전달되지 않습니다. 같은 컴퓨터에서 포트를 바꾸려면 콘솔의 `PORT`와 판매자의 `VIBEPAY_CONSOLE_ORIGIN`, 판매자의 `MERCHANT_PORT`와 콘솔의 `VIBEPAY_MERCHANT_ORIGIN`을 각각 맞춥니다. 독립 판매자 예제는 `http://127.0.0.1`의 로컬 모드를 사용합니다.
+
+[독립 판매자 구현](packages/merchant/map-server.mjs) · [개발자용 SDK와 설치 안내](packages/merchant/README.md)
+
+## 검증한 범위
+
+| 항목 | 확인 결과 |
+| --- | --- |
+| 판매자 수취와 콘텐츠 | 별도 프로세스의 판매자에게 0.10 demoUSD를 전송하고 구매자가 부산 좌표를 받습니다. 구매자의 영수증과 판매자 기록에 동일한 거래 서명과 수취 토큰 계정이 남습니다. |
+| 한도와 중복 결제 | 예산·건당 한도·상품 범위·만료·철회를 검사합니다. 같은 주문을 동시에 요청하거나 재시도해도 대금은 한 번만 이동합니다. |
+| 지연된 정산 | 응답이 지연되면 예산을 예약한 채 원래 서명으로 결과를 재확인합니다. 브라우저는 대기 주문이 있는 동안 상태를 다시 읽어 영수증을 갱신합니다. 입금 확인 후 판매자의 콘텐츠 복구가 끝내 실패하면 영수증에 입금과 전달 실패를 따로 표시합니다. |
+| 기존 다중 판매자 시나리오 | 기본 세 상품의 단가는 0.10, 0.15, 0.20 demoUSD입니다. 0.50을 승인하고 모두 구매하면 0.05가 남습니다. 네이버웹툰·카카오페이지·포스타입은 구매 단위를 설명하는 사례이며, 플랫폼의 실제 콘텐츠 구매나 제휴 결제는 제공하지 않습니다. |
+
+다음 명령으로 테스트와 예제를 다시 실행할 수 있습니다.
+
+```sh
+npm test
+npm run example:merchant
+node chain/demo.mjs local
+```
+
+`npm test`에는 독립 판매자 프로세스와 구매자 콘솔을 띄우는 통합 테스트가 포함됩니다. Chrome에서도 결제 직후 정산 응답이 늦어지고 상태 조회가 한 차례 실패한 경우를 확인했습니다. 페이지 새로고침 없이 열린 영수증이 정산 완료로 바뀌고 추가 결제 요청은 발생하지 않았습니다. `example:merchant`는 판매자 SDK 사용법을 보여주는 단독 예제입니다. 체인 데모는 별도 금액으로 세 지갑의 SPL 전송을 확인합니다. [로컬 실행 기록과 Devnet 실행 안내](chain/README.md)
+
+## 실증이 더 필요한 부분
+
+현재 구매 도구는 사용자가 고른 상품을 집행하는 정책 실행기입니다. 검증은 단일 사용자 로컬 세션, 테스트용 demoUSD, LiteSVM의 SPL Token 전송을 대상으로 했습니다. 콘솔과 판매자 지갑·주문·응답 캐시는 세션 단위이므로 재시작 후 과거 주문을 복구할 수 없습니다.
+
+공개 Devnet과 메인넷에서의 종단 간 정산, 원화 카드 승인·실입금, 판매자의 원화 출금은 후속 실증 대상입니다. 로컬 전송 수수료와 판매자 토큰 계정 생성 비용은 별도 테스트 지갑이 부담합니다. 국내 소액결제 대비 비용 절감률은 원화 충전부터 판매자 출금까지의 총비용을 측정한 뒤 산정해야 합니다.
+
+[한·영 프로젝트 소개서 PDF](artifacts/VibePay-Pitch.pdf)

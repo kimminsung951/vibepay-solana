@@ -17,9 +17,18 @@ let state;
 let selected = new Set();
 let last = null;
 let busy = false;
+let refreshTimer;
+let backgroundRefresh;
+let pendingOrders = new Set();
+let noticeOrders = [];
+let actionNotice;
+let refreshFailed = false;
 
 async function request(path, body) {
-  const res = await fetch('/api/' + path, body === undefined ? undefined : {
+  const res = await fetch('/api/' + path, body === undefined ? {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  } : {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -35,8 +44,44 @@ function activePolicy() {
 }
 
 function notice(text, tone = '') {
-  el('notice').textContent = text;
-  el('notice').dataset.tone = tone;
+  noticeOrders = [];
+  actionNotice = { text, tone };
+  renderNotice();
+}
+
+function renderNotice() {
+  const message = refreshFailed
+    ? { text: '주문 상태를 불러오지 못했어요. 잠시 후 다시 확인합니다.', tone: 'error' }
+    : actionNotice;
+  if (!message) return;
+  el('notice').textContent = message.text;
+  el('notice').dataset.tone = message.tone;
+}
+
+function showOrderNotice(orders, text, tone = '') {
+  notice(text, tone);
+  if (orders.some(order => order.status === 'pending')) {
+    noticeOrders = orders.map(order => order.id);
+  }
+}
+
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (busy || !pendingOrders.size) return;
+  refreshTimer = setTimeout(async () => {
+    backgroundRefresh = refresh(true);
+    try {
+      await backgroundRefresh;
+    } catch {
+      if (!busy) {
+        refreshFailed = true;
+        renderNotice();
+      }
+    } finally {
+      backgroundRefresh = undefined;
+      scheduleRefresh();
+    }
+  }, 1000);
 }
 
 function updateControls() {
@@ -55,6 +100,8 @@ function updateControls() {
   el('batch').disabled = busy || !active || !chosen.length;
   el('retry').disabled = busy || !last;
   el('open-register').disabled = busy;
+  el('connect-merchant').hidden = state.mode !== 'local';
+  el('connect-merchant').disabled = busy;
   el('submit-register').disabled = busy;
   el('selection-total').textContent = chosen.length + '개 선택 · ' + amount(total) + ' demoUSD';
   el('selection-state').textContent = !chosen.length ? '상품을 선택해 주세요.' :
@@ -98,6 +145,7 @@ function receipt(order) {
     '<a class="outline explorer" href="https://explorer.solana.com/tx/' + encodeURIComponent(signature) +
     '?cluster=devnet" target="_blank" rel="noopener noreferrer">Solana Explorer ↗</a>' : '';
   const timestamp = order.status === 'pending' ? order.createdAt : order.updatedAt;
+  const hasContent = checked && Object.hasOwn(order, 'content');
   return `<details class="receipt" data-order="${escape(order.id)}">
     <summary>
       <span class="tag ${escape(order.status)}">${labels[order.status] || labels.pending}</span>
@@ -119,18 +167,35 @@ function receipt(order) {
         <div><dt>요청 금액</dt><dd>${amount(order.amount)} demoUSD</dd></div>
         ${received === null ? '' : '<div><dt>수취 잔액 증가</dt><dd data-received>' + amount(received) + ' demoUSD</dd></div>'}
         <div><dt>거래 서명</dt><dd><code data-signature>${escape(signature) || '—'}</code></dd></div>
+        ${checked && order.sellerReceiptUrl ? `<div><dt>판매자 측 기록</dt><dd><a data-seller-receipt href="${escape(order.sellerReceiptUrl)}" target="_blank" rel="noopener noreferrer">이 거래의 수취 기록 열기 ↗</a></dd></div>` : ''}
         <div><dt>요청 ID</dt><dd><code>${escape(order.id)}</code></dd></div>
+        ${product?.resourceUrl ? `<div><dt>콘텐츠 출처</dt><dd><code data-resource-url>${escape(product.resourceUrl)}</code></dd></div>` : ''}
       </dl>
+      ${hasContent ? `<div class="receipt-content"><h3>판매자가 전달한 콘텐츠</h3><pre data-order-content>${escape(JSON.stringify(order.content, null, 2))}</pre></div>`
+        : checked && order.deliveryError ? `<p class="receipt-reason" data-delivery-error>콘텐츠 수신 실패 · ${escape(order.deliveryError)}</p>` : ''}
       ${signature && state.mode !== 'devnet' ? '<small>로컬 Solana 실행 환경에서 생성한 거래 서명입니다.</small>' : ''}
       ${explorer}
     </div>
   </details>`;
 }
 
-async function refresh() {
+async function refresh(background = false) {
+  const nextState = await request('state');
+  if (background && busy) return;
   const openOrders = new Set([...el('orders').querySelectorAll('[open]')].map(row => row.dataset.order));
   const first = !state;
-  state = await request('state');
+  state = nextState;
+  pendingOrders = new Set(state.orders.filter(order => order.status === 'pending').map(order => order.id));
+  refreshFailed = false;
+  if (noticeOrders.length && noticeOrders.every(id => !pendingOrders.has(id))) {
+    const settled = state.orders.filter(order => noticeOrders.includes(order.id));
+    const denied = settled.filter(order => order.status === 'denied').length;
+    const paid = settled.filter(order => order.status === 'paid').length;
+    const result = [paid && `정산 완료 ${paid}건`, denied && `결제 차단 ${denied}건`].filter(Boolean).join(' · ');
+    notice(result || '거래 내역에서 주문 상태를 확인해 주세요.', denied ? 'error' : paid ? 'success' : '');
+  } else {
+    renderNotice();
+  }
   if (first) {
     selected = new Set(state.policy?.products ?? state.products.map(product => product.id));
     const latest = state.orders[0];
@@ -165,10 +230,19 @@ async function refresh() {
 async function run(action, errorTarget) {
   if (busy) return;
   busy = true;
+  clearTimeout(refreshTimer);
   updateControls();
   try {
+    await backgroundRefresh?.catch(() => {});
+    refreshFailed = false;
     await action();
-    await refresh();
+    try {
+      await refresh();
+    } catch (error) {
+      if (!pendingOrders.size) throw error;
+      refreshFailed = true;
+      renderNotice();
+    }
   } catch (error) {
     notice(error.message, 'error');
     if (errorTarget) {
@@ -178,12 +252,15 @@ async function run(action, errorTarget) {
   } finally {
     busy = false;
     updateControls();
+    scheduleRefresh();
   }
 }
 
 async function buy(productId, id = crypto.randomUUID()) {
   last = { id, productId };
-  return request('buy', last);
+  const order = await request('buy', last);
+  if (order.status === 'pending') pendingOrders.add(id);
+  return order;
 }
 
 el('approval').onsubmit = event => {
@@ -218,7 +295,7 @@ el('catalog').onclick = event => {
   run(async () => {
     notice('결제 요청을 처리하고 있어요.');
     const order = await buy(id);
-    notice(order.status === 'paid' ? order.seller + ' 지갑으로 정산했어요.' : order.reason || labels[order.status],
+    showOrderNotice([order], order.status === 'paid' ? order.seller + ' 지갑으로 정산했어요.' : order.reason || labels[order.status],
       order.status === 'paid' ? 'success' : order.status === 'denied' ? 'error' : '');
   });
 };
@@ -229,17 +306,16 @@ el('batch').onclick = () => run(async () => {
   for (const id of queue) {
     notice('결제 요청 처리 중 (' + (orders.length + 1) + '/' + queue.length + ')');
     orders.push(await buy(id));
-    await refresh();
   }
   const counts = Object.keys(labels).map(status => orders.filter(order => order.status === status).length);
-  notice(counts.map((count, index) => count ? Object.values(labels)[index] + ' ' + count + '건' : '')
+  showOrderNotice(orders, counts.map((count, index) => count ? Object.values(labels)[index] + ' ' + count + '건' : '')
     .filter(Boolean).join(' · '), counts[1] ? 'error' : counts[2] ? '' : 'success');
 });
 
 el('retry').onclick = () => run(async () => {
   if (!last) return;
   const order = await buy(last.productId, last.id);
-  notice('같은 요청 ID의 결과 · ' + labels[order.status] + (order.reason ? ' · ' + order.reason : ''),
+  showOrderNotice([order], '같은 요청 ID의 결과 · ' + labels[order.status] + (order.reason ? ' · ' + order.reason : ''),
     order.status === 'paid' ? 'success' : order.status === 'denied' ? 'error' : '');
 });
 
@@ -259,6 +335,11 @@ el('orders').onclick = event => {
 el('close-entitlement').onclick = () => el('entitlement-dialog').close();
 
 el('open-register').onclick = () => el('seller-dialog').showModal();
+el('connect-merchant').onclick = () => run(async () => {
+  const { product } = await request('connect-merchant', {});
+  selected.add(product.id);
+  notice('판매자 상품을 연결하고 선택했어요. 새 상품이 포함된 결제 권한을 승인해 주세요.', 'success');
+});
 el('close-register').onclick = () => el('seller-dialog').close();
 el('register').onsubmit = event => {
   event.preventDefault();
@@ -283,6 +364,7 @@ el('register').onsubmit = event => {
 try {
   await refresh();
   notice('시연용 결제 환경이 준비됐어요.');
+  scheduleRefresh();
   setInterval(updateControls, 1000);
 } catch {
   el('network').textContent = '연결 실패';

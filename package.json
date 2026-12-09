@@ -6,6 +6,7 @@
   "scripts": {
     "test:chain": "node --test chain/*.test.mjs",
     "start": "node server.mjs",
+    "merchant": "node packages/merchant/map-server.mjs",
     "test": "node --test chain/*.test.mjs tests/*.test.mjs packages/merchant/test/*.test.mjs",
     "test:api": "node --test tests/*.test.mjs",
     "example:merchant": "node packages/merchant/example.mjs"

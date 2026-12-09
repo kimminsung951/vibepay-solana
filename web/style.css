@@ -149,7 +149,8 @@ dialog::backdrop { background: #172e24a1; }
 .intro { align-items: center; }
 .intro h1 { font-size: clamp(30px, 4.2vw, 49px); word-break: keep-all; }
 .intro p, #market-disclosure, .receipt-caption, .voucher-note { word-break: keep-all; }
-#market .heading { margin-bottom: 6px; }
+#market .heading { margin-bottom: 6px; flex-wrap: wrap; }
+.market-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 #market-disclosure { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 0 0 12px; }
 .product { border-color: #d5dfd4; min-height: 95px; padding-block: 11px; }
 .product:has(input:checked) { border-color: #acbfad; }
@@ -180,6 +181,9 @@ dialog::backdrop { background: #172e24a1; }
 .receipt-caption { color: var(--muted); font-size: 13px; }
 .receipt-body dl { margin: 12px 2px; }
 .receipt-body dd { font-variant-numeric: tabular-nums; }
+.receipt-content { margin-block: 12px; }
+.receipt-content h3 { font-size: 14px; margin-bottom: 5px; }
+.receipt-content pre { margin: 0; padding: 10px; border-radius: 8px; background: #f1f5ef; color: var(--ink); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .receipt [data-received] { font-weight: 750; color: #24583e; }
 #entitlement-dialog { padding: 22px; }
 .voucher-label { font-size: 14px; color: var(--muted); font-weight: 750; }

@@ -6,6 +6,7 @@ import { PublicKey } from '@solana/web3.js';
 import { openChain } from './chain/index.mjs';
 import { openLedger } from './sdk/ledger.mjs';
 import { createPaymentFlow } from './sdk/payment.mjs';
+import { loopbackOrigin, readMerchantJson } from './sdk/local-merchant.mjs';
 
 const MAX_BODY_BYTES = 16_384;
 const LOOPBACK = '127.0.0.1';
@@ -79,8 +80,10 @@ async function staticFile(response, pathname) {
 
 export async function startServer({
   port = 4371, mode = 'local', now = Date.now, chainOptions = {}, chainFactory = openChain,
+  merchantOrigin = process.env.VIBEPAY_MERCHANT_ORIGIN ?? 'http://127.0.0.1:4380',
 } = {}) {
   const chain = await chainFactory(mode, chainOptions);
+  const sellerOrigin = loopbackOrigin(merchantOrigin);
   const merchantsByName = new Map();
   const payoutOwners = new Map();
 
@@ -126,6 +129,58 @@ export async function startServer({
     chain, ledger, now, origin: () => localOrigin, internalToken: randomBytes(32).toString('hex'),
   });
 
+  function validatePayout(value) {
+    validate(typeof value === 'string', '올바른 Solana 수취 주소를 입력해 주세요.');
+    let address;
+    try {
+      address = new PublicKey(value);
+    } catch {
+      throw new RequestError(400, '올바른 Solana 수취 주소를 입력해 주세요.');
+    }
+    validate(PublicKey.isOnCurve(address.toBytes()), '올바른 Solana 수취 주소를 입력해 주세요.');
+    const payout = address.toBase58();
+    validate(payout !== chain.info.buyer && payout !== chain.info.feePayer, '판매자 본인의 수취 주소가 필요합니다.');
+    return payout;
+  }
+
+  function merchantUrl(path) {
+    validate(typeof path === 'string' && path.startsWith('/'), '판매자 API 경로가 올바르지 않습니다.');
+    let url;
+    try {
+      url = new URL(path, sellerOrigin);
+    } catch {
+      throw new RequestError(400, '판매자 API 주소가 올바르지 않습니다.');
+    }
+    validate(url.origin === sellerOrigin && !url.username && !url.password && !url.hash, '등록된 판매자 주소가 필요합니다.');
+    return url.href;
+  }
+
+  async function connectMerchant() {
+    let listing;
+    try {
+      const res = await fetch(sellerOrigin + '/catalog', { redirect: 'error', signal: AbortSignal.timeout(4_000) });
+      if (!res.ok) throw new Error('Catalog unavailable');
+      listing = await readMerchantJson(res);
+    } catch {
+      throw new RequestError(502, '판매자 API에 연결할 수 없습니다. 별도 터미널에서 npm run merchant를 실행해 주세요.');
+    }
+    validate(listing && typeof listing === 'object', '판매자 상품 정보를 확인해 주세요.');
+    const { seller, name, price, path, payoutAddress } = listing;
+    validate([seller, name].every(v => typeof v === 'string' && v.trim() && v.length <= 80) &&
+      integer(price, 1), '판매자 상품 정보가 올바르지 않습니다.');
+    const resourceUrl = merchantUrl(path);
+    const receiptsUrl = listing.receiptsPath ? merchantUrl(listing.receiptsPath) : undefined;
+    const product = await createProduct({
+      id: randomUUID(), seller, name, price, payoutAddress: validatePayout(payoutAddress), kind: '독립 판매자 API',
+    });
+    product.resourceUrl = resourceUrl;
+    if (receiptsUrl) product.receiptsUrl = receiptsUrl;
+    ledger.addProduct(product);
+    return product;
+  }
+
+  // One catalog import per local session, including simultaneous clicks.
+  let connection;
   async function route(request, response) {
     const host = request.headers.host;
     if (!validHosts.has(host) || request.socket.remoteAddress !== LOOPBACK) {
@@ -149,7 +204,29 @@ export async function startServer({
       });
     }
 
-    if (request.method !== 'POST' || !['/api/approve', '/api/revoke', '/api/buy', '/api/register'].includes(pathname)) {
+    if (mode === 'local' && request.method === 'POST' &&
+        (pathname === '/local-facilitator/quote' || pathname === '/local-facilitator/settle')) {
+      if (request.headers.origin || !/^application\/json(?:\s*;[^\r\n]*)?$/i.test(request.headers['content-type'] ?? '')) {
+        return send(response, 403, { error: '판매자 서버의 JSON 요청이 필요합니다.' });
+      }
+      const body = await jsonBody(request);
+      if (pathname.endsWith('/quote')) {
+        const product = ledger.view().products.find(p => p.resourceUrl && p.resourceUrl === body.resource);
+        validate(product && product.address === body.seller && product.price === body.amount, '등록된 상품 조건과 다릅니다.');
+        return send(response, 200, chain.challenge({
+          resource: product.resourceUrl, seller: product.address, amount: product.price, description: product.name,
+        }));
+      }
+      try {
+        const receipt = await payment.settleExternal(body.payload);
+        if (!receipt) return send(response, 403, { error: '승인된 주문에 연결된 서명이 필요합니다.' });
+        return send(response, 200, receipt);
+      } catch {
+        return send(response, 503, { error: '정산 결과를 확인할 수 없습니다. 같은 서명으로 다시 확인해 주세요.' });
+      }
+    }
+
+    if (request.method !== 'POST' || !['/api/approve', '/api/revoke', '/api/buy', '/api/register', '/api/connect-merchant'].includes(pathname)) {
       request.resume();
       return send(response, 404, { error: '요청 경로를 찾을 수 없습니다.' });
     }
@@ -162,6 +239,13 @@ export async function startServer({
       return send(response, 415, { error: 'Content-Type에 application/json이 필요합니다.' });
     }
     const body = await jsonBody(request);
+
+    if (pathname === '/api/connect-merchant') {
+      if (mode !== 'local') return send(response, 400, { error: '이 판매자 예제는 로컬 모드에서 실행합니다.' });
+      connection ??= connectMerchant().catch(error => { connection = undefined; throw error; });
+      const product = await connection;
+      return send(response, 200, { product: { ...product, balance: await chain.balance(product.address) } });
+    }
 
     if (pathname === '/api/approve') {
       const { total, perCall, products, ttl } = body;
@@ -179,19 +263,7 @@ export async function startServer({
       validate(seller.length > 0 && seller.length <= 80 && name.length > 0 && name.length <= 80,
         '판매자와 상품 이름을 1~80자로 입력해 주세요.');
       validate(integer(body.price, 1), '상품 가격을 양의 정수로 입력해 주세요.');
-      let payoutAddress;
-      if (body.payoutAddress !== undefined) {
-        try {
-          validate(typeof body.payoutAddress === 'string', '올바른 Solana 수취 주소를 입력해 주세요.');
-          const address = new PublicKey(body.payoutAddress);
-          validate(PublicKey.isOnCurve(address.toBytes()), '올바른 Solana 수취 주소를 입력해 주세요.');
-          payoutAddress = address.toBase58();
-        } catch {
-          throw new RequestError(400, '올바른 Solana 수취 주소를 입력해 주세요.');
-        }
-        validate(payoutAddress !== chain.info.buyer && payoutAddress !== chain.info.feePayer,
-          '구매자 또는 수수료 지갑은 판매자 수취 주소로 사용할 수 없습니다.');
-      }
+      const payoutAddress = body.payoutAddress === undefined ? undefined : validatePayout(body.payoutAddress);
       const product = await createProduct({ id: randomUUID(), seller, name, price: body.price, payoutAddress });
       ledger.addProduct(product);
       return send(response, 201, { product: { ...product, balance: await chain.balance(product.address) } });
