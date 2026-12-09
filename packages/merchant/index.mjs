@@ -10,11 +10,15 @@ import {
 import { ExactSvmScheme } from '@x402/svm/exact/server';
 
 const DEVNET = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
-class InvalidPayment extends Error {}
-
+const RECEIPT_TTL_MS = 10 * 60_000;
 const noStore = { 'cache-control': 'no-store' };
 
-export async function devnetPayments({ mint, facilitator = new HTTPFacilitatorClient({ url: 'https://x402.org/facilitator' }) }) {
+class InvalidPayment extends Error {}
+
+export async function devnetPayments({
+  mint,
+  facilitator = new HTTPFacilitatorClient({ url: 'https://x402.org/facilitator' }),
+}) {
   const asset = address(mint);
   const server = new x402ResourceServer(facilitator).register(DEVNET, new ExactSvmScheme());
   await server.initialize();
@@ -48,7 +52,8 @@ export function paidRoute({ payments, url, seller, amount, read }) {
   async function deliver(order, payload) {
     // Retain a successful settlement even if the resource handler fails.
     const receipt = order.receipt ?? await payments.settle(payload, order.requirement);
-    if (!receipt.success || !receipt.transaction || receipt.network !== order.requirement.network) {
+    if (!receipt.success || !receipt.transaction || receipt.network !== order.requirement.network ||
+        (receipt.amount !== undefined && String(receipt.amount) !== String(amount))) {
       throw new Error('Settlement was not confirmed');
     }
     order.receipt = receipt;
@@ -90,11 +95,14 @@ export function paidRoute({ payments, url, seller, amount, read }) {
     if (!order.result) {
       if (!order.header) {
         order.header = header;
-        order.keepUntil = Date.now() + 10 * 60_000;
+        order.keepUntil = Date.now() + RECEIPT_TTL_MS;
       }
-      order.busy ??= deliver(order, payload).then(result => { order.result = result; })
+      order.busy ??= deliver(order, payload)
+        .then(result => { order.result = result; })
         .finally(() => { order.busy = null; });
-      try { await order.busy; } catch (cause) {
+      try {
+        await order.busy;
+      } catch (cause) {
         if (cause instanceof InvalidPayment) return error(422, cause.message);
         return error(503, 'Retry the original signed payment to recover its status');
       }

@@ -2,7 +2,18 @@
 
 여러 판매자의 상품 대금을 각 판매자 지갑으로 보내는 Solana 에이전트 결제 PoC입니다. 구매자가 서명한 x402 결제 요청을 검증하고, SPL Token 프로그램을 실행한 뒤 각 판매자의 토큰 계정에서 수취액을 읽습니다.
 
-## 실행
+## 판매자 SDK
+
+Node.js에서 `paidRoute`에 상품 URL, 가격, 수취 지갑과 JSON 응답 함수를 전달하면 기존 GET API에 x402 결제를 붙일 수 있습니다. 가격은 SPL 토큰의 최소 단위로 지정합니다. 구매자가 유효한 결제를 제출하면 판매자가 대금을 받고 구매자는 상품과 영수증을 받습니다.
+
+```sh
+npm ci
+npm run example:merchant
+```
+
+예제는 임시 HTTP 서버와 LiteSVM에서 한 건을 결제하고 판매자의 잔액을 출력합니다. [판매자 연동 가이드와 설치 방법](packages/merchant/README.md) · [실행 예제](packages/merchant/example.mjs)
+
+## 체인 데모 실행
 
 ```sh
 npm ci

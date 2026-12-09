@@ -1,1 +1,21 @@
-{"name":"vibepay","version":"0.1.0","private":true,"type":"module","scripts":{"test:chain":"node --test chain/*.test.mjs","start":"node server.mjs","test":"node --test chain/*.test.mjs tests/*.test.mjs","test:api":"node --test tests/*.test.mjs"},"dependencies":{"@solana/kit":"8.6.0","@solana/spl-token":"0.4.14","@solana/web3.js":"1.98.4","@x402/core":"2.33.0","@x402/svm":"2.33.0","litesvm":"1.6.3"}}
+{
+  "name": "vibepay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:chain": "node --test chain/*.test.mjs",
+    "start": "node server.mjs",
+    "test": "node --test chain/*.test.mjs tests/*.test.mjs packages/merchant/test/*.test.mjs",
+    "test:api": "node --test tests/*.test.mjs",
+    "example:merchant": "node packages/merchant/example.mjs"
+  },
+  "dependencies": {
+    "@solana/kit": "8.6.0",
+    "@solana/spl-token": "0.4.14",
+    "@solana/web3.js": "1.98.4",
+    "@x402/core": "2.33.0",
+    "@x402/svm": "2.33.0",
+    "litesvm": "1.6.3"
+  }
+}

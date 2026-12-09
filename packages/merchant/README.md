@@ -16,7 +16,13 @@ The example starts an HTTP server on loopback, requests a paid map, signs the 40
 
 ## Add a paid route to your app
 
-To install from a checkout, run `npm pack ./packages/merchant` in the repository and install the resulting `.tgz` in your application. The archive contains the Node ES module and TypeScript declarations. It requires no registry publication.
+Install the versioned GitHub release in your Node application:
+
+```sh
+npm install https://github.com/kimminsung951/vibepay-solana/releases/download/merchant-v0.1.0/vibepay-merchant-0.1.0.tgz
+```
+
+To build the same package from a checkout, run `npm pack ./packages/merchant` in the repository and install the resulting `.tgz` in your application. The archive contains the Node ES module and TypeScript declarations. It requires no registry publication.
 
 ```js
 import { devnetPayments, paidRoute } from '@vibepay/merchant';
