@@ -15,9 +15,9 @@ const ROUTES = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
 ]);
 const SEED = [
-  { id: 'a', name: '텍스트 요약', seller: '문장연구소', price: 100_000 },
-  { id: 'b', name: '오디오 바이트', seller: '소리상점', price: 150_000 },
-  { id: 'c', name: '데이터 조회', seller: '데이터서가', price: 200_000 },
+  { id: 'a', name: '네이버웹툰 미리보기 1회', seller: '테스트 판매자 A', kind: '회차 미리보기', price: 100_000 },
+  { id: 'b', name: '카카오페이지 웹소설 1화 대여', seller: '테스트 판매자 B', kind: '회차 대여', price: 150_000 },
+  { id: 'c', name: '포스타입 유료 포스트 1편', seller: '테스트 판매자 C', kind: '포스트 구매', price: 200_000 },
 ];
 
 class RequestError extends Error {
@@ -114,9 +114,9 @@ export async function startServer({
     return merchant;
   }
 
-  async function createProduct({ id, name, seller, price, payoutAddress }) {
+  async function createProduct({ id, name, seller, price, payoutAddress, kind = '개별 상품 구매' }) {
     const merchant = await registerMerchant(seller, payoutAddress);
-    return { id, name, price, ...merchant };
+    return { id, name, kind, price, ...merchant };
   }
   const initialProducts = await Promise.all(SEED.map(createProduct));
   const ledger = openLedger(initialProducts, now);

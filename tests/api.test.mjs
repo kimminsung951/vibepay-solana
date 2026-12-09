@@ -35,6 +35,9 @@ test('HTTP 402 flow settles through three independent seller wallets and safely 
   assert.equal(initial.mode, 'local');
   assert.deepEqual(initial.products.map(({ id, price }) => [id, price]), [['a', 100000], ['b', 150000], ['c', 200000]]);
   assert.equal(new Set(initial.products.map((p) => p.address)).size, 3);
+  assert.deepEqual(initial.products.map((p) => p.name), [
+    '네이버웹툰 미리보기 1회', '카카오페이지 웹소설 1화 대여', '포스타입 유료 포스트 1편',
+  ]);
   assert.equal((await buy(app, 'before-approval', 'a')).status, 403);
   assert.equal((await approve(app)).status, 200);
   const paid = await Promise.all(['a', 'b', 'c'].map((sku) => buy(app, 'purchase-' + sku, sku)));
@@ -46,11 +49,18 @@ test('HTTP 402 flow settles through three independent seller wallets and safely 
     assert.equal(body.balanceAfter - body.balanceBefore, initial.products[index].price);
     assert.equal(body.address, initial.products[index].address);
     assert.equal(body.finality, 'local-committed');
+    assert.equal(body.entitlement.id, 'VP-' + body.id);
+    assert.equal(body.entitlement.kind, initial.products[index].kind);
+    assert.ok(Number.isFinite(body.entitlement.issuedAt));
     assert.match(body.transaction, /^[1-9A-HJ-NP-Za-km-z]{80,90}$/);
   }
-  assert.equal((await buy(app, 'purchase-c', 'c')).body.transaction, paid[2].body.transaction);
+  const replay = (await buy(app, 'purchase-c', 'c')).body;
+  assert.equal(replay.transaction, paid[2].body.transaction);
+  assert.deepEqual(replay.entitlement, paid[2].body.entitlement);
   assert.equal((await buy(app, 'purchase-c', 'a')).status, 409);
-  assert.equal((await buy(app, 'exceeds-total', 'a')).status, 403);
+  const denied = await buy(app, 'exceeds-total', 'a');
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.entitlement, undefined);
   const after = await app.state();
   assert.equal(after.policy.spent, 450_000);
   assert.equal(after.policy.remaining, 50_000);
@@ -117,6 +127,7 @@ test('uncertain settlement keeps a reservation and recovers the same transaction
   await approve(app, { total: 100_000, perCall: 100_000 });
   const pending = await buy(app, 'uncertain', 'a');
   assert.equal(pending.status, 202);
+  assert.equal(pending.body.entitlement, undefined);
   assert.equal(pending.body.transaction, transaction);
   const state = await app.state();
   assert.equal(state.policy.reserved, 100_000);

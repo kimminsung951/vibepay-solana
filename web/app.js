@@ -8,6 +8,9 @@ const amount = units => (Number(units ?? 0) / 1e6).toLocaleString('en-US', {
 const units = input => Math.round(Number(input) * 1e6);
 const short = value => value ? value.slice(0, 8) + '…' + value.slice(-6) : '';
 const time = value => new Date(value).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+const dateTime = value => new Intl.DateTimeFormat('ko-KR', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+}).format(value);
 const labels = { paid: '정산 완료', denied: '결제 차단', pending: '확인 중' };
 
 let state;
@@ -58,7 +61,7 @@ function updateControls() {
     !active ? '결제하려면 먼저 예산을 승인해 주세요.' :
     !sameScope ? '선택 목록과 현재 승인 범위가 달라요.' :
     total > active.remaining || chosen.some(product => product.price > active.perCall) ?
-      '한도를 넘는 주문은 자동으로 차단돼요.' : '선택 순서에 따라 결제를 요청해요.';
+      '한도를 넘는 주문은 자동으로 차단돼요.' : '선택한 상품을 마켓 순서대로 결제해요.';
 
   const status = active ? '승인 활성' : policy?.revokedAt ? '권한 철회' : policy ? '기간 만료' : '승인 대기';
   el('policy-status').textContent = status;
@@ -94,19 +97,25 @@ function receipt(order) {
   const explorer = state.mode === 'devnet' && signature ?
     '<a class="outline explorer" href="https://explorer.solana.com/tx/' + encodeURIComponent(signature) +
     '?cluster=devnet" target="_blank" rel="noopener noreferrer">Solana Explorer ↗</a>' : '';
+  const timestamp = order.status === 'pending' ? order.createdAt : order.updatedAt;
   return `<details class="receipt" data-order="${escape(order.id)}">
     <summary>
       <span class="tag ${escape(order.status)}">${labels[order.status] || labels.pending}</span>
       <span class="order-title"><strong>${escape(order.name || product?.name)}</strong><span>${escape(order.seller || product?.seller)}</span></span>
+      <span class="receipt-time" data-order-time>${escape(dateTime(timestamp))}</span>
       <span class="order-amount">${amount(order.amount)} <small>demoUSD</small></span>
       <span aria-hidden="true" class="chevron">⌄</span>
     </summary>
     <div class="receipt-body">
-      ${checked ? '<p class="confirmation">✓ 등록 수취 지갑과 입금액이 일치합니다.</p>' : ''}
+      ${checked ? `<div class="receipt-proof"><div><p class="confirmation">판매자 입금 확인</p><p class="receipt-caption">등록된 테스트 지갑이 ${amount(received)} demoUSD를 받았습니다.</p></div>
+        ${order.entitlement ? `<button class="entitlement-button" data-open-entitlement="${escape(order.id)}">구매 확인서 열기 <span aria-hidden="true">↗</span></button>` : ''}
+      </div>` : ''}
       ${order.reason ? '<p class="receipt-reason">' + escape(order.reason) + '</p>' : ''}
       <dl>
+        <div><dt>구매 유형</dt><dd data-purchase-type>${escape(product?.kind || '개별 상품 구매')}</dd></div>
+        <div><dt>${order.status === 'paid' ? '정산 시각' : '주문 시각'}</dt><dd>${escape(dateTime(timestamp))}</dd></div>
         <div><dt>판매자 수취 지갑</dt><dd><code>${escape(order.address) || '—'}</code></dd></div>
-        ${checked ? '<div><dt>마켓 등록 지갑</dt><dd><code>' + escape(product.address) + '</code></dd></div>' : ''}
+        ${received === null ? '' : `<div><dt>수취 지갑 잔액</dt><dd data-settlement-balance>${amount(order.balanceBefore)} → <strong>${amount(order.balanceAfter)}</strong> demoUSD</dd></div>`}
         <div><dt>요청 금액</dt><dd>${amount(order.amount)} demoUSD</dd></div>
         ${received === null ? '' : '<div><dt>수취 잔액 증가</dt><dd data-received>' + amount(received) + ' demoUSD</dd></div>'}
         <div><dt>거래 서명</dt><dd><code data-signature>${escape(signature) || '—'}</code></dd></div>
@@ -135,15 +144,19 @@ async function refresh() {
   el('catalog-count').textContent = '판매자 ' + sellers + '곳 · 상품 ' + state.products.length + '개';
   el('catalog').innerHTML = state.products.map((product, index) => `<article class="product" data-product="${escape(product.id)}">
     <label class="choose"><input type="checkbox" data-select="${escape(product.id)}" aria-label="${escape(product.name)} 선택" ${selected.has(product.id) ? 'checked' : ''}></label>
-    <div class="merchant-icon icon-${index % 3}" aria-hidden="true">${escape([...product.seller][0])}</div>
+    <div class="merchant-icon icon-${index % 3}" aria-hidden="true"><i></i></div>
     <div class="product-info">
-      <div class="product-meta"><span>${escape(product.seller)}</span><span class="scope-tag"></span></div>
+      <div class="product-meta"><span class="purchase-kind">${escape(product.kind || '개별 상품 구매')}</span><span class="scope-tag"></span></div>
       <h3>${escape(product.name)}</h3>
-      <code class="address" title="${escape(product.address)}">지갑 ${escape(short(product.address))}</code>
+      <div class="seller-line"><span class="merchant-name">${escape(product.seller)}</span><code class="address" title="${escape(product.address)}">${escape(short(product.address))}</code></div>
     </div>
     <div class="payout"><span>판매자 잔액</span><strong>${amount(product.balance)} <small>demoUSD</small></strong></div>
     <button class="outline buy" data-buy="${escape(product.id)}" aria-label="${escape(product.name)} ${amount(product.price)} demoUSD 결제">${amount(product.price)} <span>결제</span></button>
   </article>`).join('');
+  const paid = state.orders.filter(order => order.status === 'paid');
+  el('history-count').textContent = state.orders.length ? '주문 ' + state.orders.length + '건 · 정산 완료 ' + paid.length +
+    '건 · 총 결제 ' + amount(paid.reduce((total, order) => total + order.amount, 0)) + ' demoUSD' :
+    '주문을 열어 구매 확인서와 정산 영수증을 확인하세요.';
   el('orders').innerHTML = state.orders.map(receipt).join('') || '<div class="empty">아직 거래 내역이 없어요.</div>';
   for (const row of el('orders').querySelectorAll('.receipt')) row.open = openOrders.has(row.dataset.order);
   updateControls();
@@ -229,6 +242,21 @@ el('retry').onclick = () => run(async () => {
   notice('같은 요청 ID의 결과 · ' + labels[order.status] + (order.reason ? ' · ' + order.reason : ''),
     order.status === 'paid' ? 'success' : order.status === 'denied' ? 'error' : '');
 });
+
+el('orders').onclick = event => {
+  const id = event.target.closest('[data-open-entitlement]')?.dataset.openEntitlement;
+  if (!id) return;
+  const order = state.orders.find(item => item.id === id && item.status === 'paid' && item.entitlement);
+  if (!order) return;
+  const ticket = order.entitlement;
+  el('entitlement-content').innerHTML = `
+    <div class="voucher-head"><span class="voucher-state">✓ 발급 완료</span><h2 id="entitlement-title">${escape(order.name)}</h2><p>${escape(ticket.kind)} · ${escape(order.seller)}</p></div>
+    <dl class="voucher-details"><div><dt>결제 금액</dt><dd data-entitlement-amount>${amount(order.amount)} <small>demoUSD</small></dd></div>
+      <div><dt>발급 시각</dt><dd>${escape(dateTime(ticket.issuedAt))}</dd></div>
+      <div><dt>확인서 번호</dt><dd><code data-entitlement-id>${escape(ticket.id)}</code></dd></div></dl>`;
+  el('entitlement-dialog').showModal();
+};
+el('close-entitlement').onclick = () => el('entitlement-dialog').close();
 
 el('open-register').onclick = () => el('seller-dialog').showModal();
 el('close-register').onclick = () => el('seller-dialog').close();

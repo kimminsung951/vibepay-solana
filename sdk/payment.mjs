@@ -156,6 +156,7 @@ export function createPaymentFlow({ chain, ledger, origin, internalToken, now })
       }
       return ledger.finish(id, 'paid', {
         reason: null, settlementStatus: 200, transaction: receipt.transaction,
+        entitlement: { id: 'VP-' + id, kind: product.kind, issuedAt: now() },
         payer: receipt.payer, asset: receipt.asset, network: receipt.network,
         finality: receipt.finality, finalized: receipt.finalized,
         balanceBefore: receipt.balanceBefore, balanceAfter: receipt.balanceAfter,

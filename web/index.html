@@ -17,7 +17,7 @@
   </header>
   <main class="shell">
     <header class="intro">
-      <div><h1>에이전트 결제</h1><p>에이전트에 지출 범위를 정해 주세요. 결제 대금은 각 판매자의 Solana 지갑으로 들어갑니다.</p></div>
+      <div><h1>콘텐츠 한 편씩, 에이전트 결제</h1><p>읽고 싶은 콘텐츠와 예산을 고르면 에이전트가 각 테스트 판매자 지갑에 결제합니다.</p></div>
       <div class="wallet"><span>구매자 지갑</span><code id="buyer">연결 중</code></div>
     </header>
 
@@ -42,7 +42,8 @@
       </section>
 
       <section id="market" aria-labelledby="market-title">
-        <div class="heading"><div><h2 id="market-title">상품 마켓</h2><p id="catalog-count">판매자 정보를 불러오는 중</p></div><button id="open-register" class="outline" disabled>＋ 상품 등록</button></div>
+        <div class="heading"><div><h2 id="market-title">콘텐츠 마켓</h2><p id="catalog-count">판매자 정보를 불러오는 중</p></div><button id="open-register" class="outline" disabled>＋ 상품 등록</button></div>
+        <p id="market-disclosure">서비스명은 이용 예시입니다. 제휴·플랫폼 연동 없이 독립 테스트 지갑과 시연 가격(demoUSD)을 사용합니다.</p>
         <div id="catalog" aria-label="판매자별 상품"></div>
         <div class="checkout">
           <div><strong id="selection-total">0개 선택</strong><small id="selection-state">승인할 상품을 선택해 주세요.</small></div>
@@ -53,10 +54,16 @@
     <div id="notice" role="status">결제 환경에 연결 중입니다.</div>
 
     <section id="history" aria-labelledby="history-title">
-      <div class="heading"><div><h2 id="history-title">거래 내역</h2><p>주문을 열어 판매자 수취 정보와 거래 서명을 확인하세요.</p></div><button id="retry" class="outline" disabled>같은 요청 다시 보내기</button></div>
+      <div class="heading"><div><h2 id="history-title">거래 내역</h2><p id="history-count">주문을 열어 구매 확인서와 정산 영수증을 확인하세요.</p></div><button id="retry" class="outline" disabled>같은 요청 다시 보내기</button></div>
       <div id="orders"><div class="empty">아직 거래 내역이 없어요.</div></div>
     </section>
   </main>
+
+  <dialog id="entitlement-dialog" aria-labelledby="entitlement-title">
+    <div class="heading"><span class="voucher-label">VibePay · 구매 확인서</span><button type="button" id="close-entitlement" class="outline" aria-label="구매 확인서 닫기">×</button></div>
+    <div id="entitlement-content"></div>
+    <p class="voucher-note">이 확인서는 현재 VibePay 세션에서 발급합니다. 외부 서비스의 콘텐츠 이용권으로 사용할 수 없습니다.</p>
+  </dialog>
 
   <dialog id="seller-dialog" aria-labelledby="register-title">
     <form id="register">
