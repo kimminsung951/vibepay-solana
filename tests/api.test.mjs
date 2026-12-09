@@ -372,6 +372,8 @@ test('store checkout needs only a quoted price and one confirmation; duplicate c
   const state = await app.state();
   assert.equal(state.policy, null);
   assert.equal(proof[0].transaction, state.orders[0].transaction);
+  assert.equal(state.orders[0].instruction, 'TransferChecked');
+  assert.ok(state.orders[0].programLogs.some(line => /^Program Token.+ success$/.test(line)));
   assert.equal((await fetch(app.url + '/api/shop').then(r => r.json())).availableKRW, catalog.availableKRW - 150);
 });
 

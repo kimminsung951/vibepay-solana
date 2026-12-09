@@ -233,6 +233,7 @@ export async function openChain(mode = 'local', options = {}) {
     requireValid(logs.some((line) => line.endsWith(' success')), 'Missing SPL Token execution evidence');
     record.receipt = Object.freeze({
       success: true, transaction: outcome.signature, network, payer: buyerAddress,
+      instruction: "TransferChecked",
       seller: requirement.payTo, sellerTokenAccount: sellerAta.toBase58(), asset,
       amount: Number(requirement.amount), balanceBefore: before, balanceAfter: after,
       finalized: mode === 'devnet', committed: true, finality: runtime.finality, executionLogs: Object.freeze(logs),

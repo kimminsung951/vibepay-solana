@@ -154,6 +154,15 @@ function receipt(order) {
       ${checked ? `<div class="receipt-proof"><div><p class="confirmation">판매자 입금 확인</p><p class="receipt-caption">등록된 테스트 지갑이 ${amount(received)} demoUSD를 받았습니다.</p></div>
         ${order.entitlement ? `<button class="entitlement-button" data-open-entitlement="${escape(order.id)}">구매 확인서 열기 <span aria-hidden="true">↗</span></button>` : ''}
       </div>` : ''}
+      ${checked && order.instruction ? `<section class="chain-proof" aria-label="Solana 거래 증빙">
+        <div class="chain-proof-heading"><strong>Solana 거래 증빙</strong><span>${state.mode === 'local' ? '로컬 LiteSVM' : 'Devnet'}</span></div>
+        <dl>
+          <div><dt>토큰 명령</dt><dd><code>${escape(order.instruction)}</code></dd></div>
+          <div><dt>판매자 계정 잔액</dt><dd>${amount(order.balanceBefore)} → <strong>${amount(order.balanceAfter)} demoUSD</strong></dd></div>
+          <div><dt>수취 토큰 계정</dt><dd><code>${escape(order.sellerTokenAccount)}</code></dd></div>
+        </dl>
+        ${order.programLogs?.length ? `<details class="chain-logs"><summary>실행 로그 보기</summary><pre>${escape(order.programLogs.join('\n'))}</pre></details>` : ''}
+      </section>` : ''}
       ${order.reason ? '<p class="receipt-reason">' + escape(order.reason) + '</p>' : ''}
       <dl>
         <div><dt>구매 유형</dt><dd data-purchase-type>${escape(product?.kind || '개별 상품 구매')}</dd></div>
